@@ -278,7 +278,7 @@ fn chunk_nonce(index: u64, last: bool) -> [u8; 12] {
 }
 
 fn check_psk(psk: Option<&[u8]>) -> bool {
-    psk.map_or(true, |p| (32..=64).contains(&p.len()))
+    psk.is_none_or(|p| (32..=64).contains(&p.len()))
 }
 
 /// Read until `buf` is full or the input ends; returns the number of bytes read.
