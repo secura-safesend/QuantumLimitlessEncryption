@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QLE — Quantum Limitless Encryption</title>
+<meta name="description" content="QLE is an open post-quantum encryption format built only from NIST-approved algorithms. Try it in your browser, verify it yourself, and take the decryption challenge.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="hero">
+  <nav>
+    <span class="brand">QLE</span>
+    <a href="#demo">Demo</a>
+    <a href="#challenge">Challenge</a>
+    <a href="#verify">Verify</a>
+    <a href="https://github.com/secura-safesend/QuantumLimitlessEncryption">GitHub</a>
+  </nav>
+  <h1>Quantum Limitless Encryption</h1>
+  <p class="lede">An open, post-quantum encryption format for files and messages, built only from
+  NIST-approved algorithms. No secret sauce: a public specification, two independent
+  implementations, and test vectors anyone can run.</p>
+  <p class="warning"><strong>Experimental and unaudited.</strong> QLE has not been independently
+  reviewed. Do not use it to protect real data yet.</p>
+  <div class="actions">
+    <a class="button primary" href="#demo">Try it in your browser</a>
+    <a class="button" href="#challenge">Take the challenge</a>
+  </div>
+</header>
+
+<main>
+<section id="design">
+  <h2>What is inside</h2>
+  <p>QLE does not invent ciphers. It combines well-studied ones into a single design with no options to get wrong.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Layer</th><th>Algorithm</th><th>Standard</th></tr></thead>
+    <tbody>
+      <tr><td>Key exchange</td><td>ML-KEM-1024 + ECDH P-384, combined</td><td>FIPS 203, SP 800-56A</td></tr>
+      <tr><td>Encryption</td><td>AES-256-GCM in 64 KiB chunks</td><td>FIPS 197, SP 800-38D</td></tr>
+      <tr><td>Key derivation, header MAC</td><td>HKDF and HMAC with SHA-384</td><td>SP 800-56C, FIPS 198-1</td></tr>
+      <tr><td>Password mode</td><td>PBKDF2-HMAC-SHA-512</td><td>SP 800-132</td></tr>
+    </tbody>
+  </table></div>
+  <div class="cards">
+    <article><h3>Two locks, not one</h3><p>A file stays private unless both the post-quantum algorithm and the classical one are broken.</p></article>
+    <article><h3>Tamper-evident</h3><p>Changing, cutting, reordering or appending any part of a file makes decryption fail.</p></article>
+    <article><h3>One suite</h3><p>Nothing is negotiated, so there is no weaker mode to be downgraded to.</p></article>
+  </div>
+  <p class="note">The core algorithms are those on the NSA's CNSA 2.0 list. QLE is not FIPS validated and is not endorsed by the NSA or any government body.</p>
+</section>
+
+<section id="demo">
+  <h2>Try it</h2>
+  <p>Everything below runs inside this browser tab, using the same Rust code as the command-line tool, compiled to WebAssembly. Nothing is uploaded.</p>
+  <p class="warning">Use this page to explore, not for real secrets: a website can change the code it serves at any time. For real use, build the command-line tool from source.</p>
+
+  <div class="panel">
+    <div class="tabs" role="tablist">
+      <button role="tab" data-mode="key" aria-selected="true">Public key</button>
+      <button role="tab" data-mode="password" aria-selected="false">Password</button>
+    </div>
+
+    <div id="key-fields">
+      <button id="generate" class="button">Generate a key pair</button>
+      <span id="key-status" class="status"></span>
+      <label for="public-key">Public key (share this)</label>
+      <textarea id="public-key" rows="3" spellcheck="false" placeholder="QLE1PUB_…"></textarea>
+      <label for="secret-key">Secret key (never share this)</label>
+      <div class="row">
+        <input id="secret-key" type="password" spellcheck="false" autocomplete="off" placeholder="QLE1SEC_…">
+        <button id="reveal" class="button small">Show</button>
+      </div>
+    </div>
+
+    <div id="password-fields" hidden>
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="off">
+      <p class="note">Password mode runs 600,000 rounds of PBKDF2, so it takes a moment.</p>
+    </div>
+
+    <h3>1. Encrypt</h3>
+    <label for="message">Message</label>
+    <textarea id="message" rows="3">Hello from QLE.</textarea>
+    <label for="file-input">…or a file (used instead of the message)</label>
+    <input id="file-input" type="file">
+    <div class="row">
+      <button id="encrypt" class="button primary">Encrypt</button>
+      <a id="download-sealed" class="button small" hidden>Download .qle file</a>
+    </div>
+    <p id="encrypt-status" class="status"></p>
+    <div id="cipher-box" hidden>
+      <label>First bytes of the encrypted file</label>
+      <pre id="cipher-preview" class="mono"></pre>
+    </div>
+
+    <h3>2. Decrypt</h3>
+    <label for="sealed-input">A .qle file (leave empty to decrypt what you just encrypted)</label>
+    <input id="sealed-input" type="file">
+    <div class="row">
+      <button id="decrypt" class="button primary">Decrypt</button>
+      <a id="download-plain" class="button small" hidden>Download result</a>
+    </div>
+    <p id="decrypt-status" class="status"></p>
+    <div id="plain-box" hidden>
+      <pre id="plain-text" class="mono" hidden></pre>
+      <img id="plain-image" alt="Decrypted image" hidden>
+    </div>
+  </div>
+
+  <h3>Speed in your browser</h3>
+  <p>This measures the WebAssembly build on your device. Browsers cannot give WebAssembly the processor's AES instructions, so this is much slower than the native tool.</p>
+  <button id="benchmark" class="button">Run benchmark (32 MiB)</button>
+  <p id="benchmark-status" class="status"></p>
+</section>
+
+<section id="challenge">
+  <h2>The challenge</h2>
+  <p>Three levels. The first two are deliberately weakened so you can see how real systems fail; they are solvable. The third is QLE as specified.</p>
+  <p class="note">An unsolved challenge does not prove an encryption system is secure. The evidence for QLE is its public specification and the standard algorithms it uses; the challenge is here to make that concrete.</p>
+
+  <div class="cards levels">
+    <article>
+      <span class="tag easy">Level 1 · solvable</span>
+      <h3>A weak password</h3>
+      <p>This file is protected by one lowercase English word from a public list of 213 words. Strong encryption cannot rescue a guessable password.</p>
+      <p><a href="challenge/level1.qle">level1.qle</a> · <a href="https://github.com/secura-safesend/QuantumLimitlessEncryption/blob/Main/challenge/wordlist.txt">word list</a></p>
+    </article>
+    <article>
+      <span class="tag medium">Level 2 · solvable</span>
+      <h3>A broken random generator</h3>
+      <p>Two files written by a faulty tool that reused the same file key. You have the plaintext of one. Recover the other without the password.</p>
+      <p><a href="challenge/level2-known.txt">known.txt</a> · <a href="challenge/level2-known.qle">known.qle</a> · <a href="challenge/level2-secret.qle">secret.qle</a></p>
+    </article>
+    <article>
+      <span class="tag hard">Level 3 · full strength</span>
+      <h3>QLE itself</h3>
+      <p>A message and an image, encrypted to a public key exactly as the specification says. The secret key is kept offline.</p>
+      <p><a href="challenge/level3-message.qle">message.qle</a> · <a href="challenge/level3-image.qle">image.qle</a> · <a href="challenge/level3-public-key.txt">public key</a></p>
+    </article>
+  </div>
+
+  <h3>Check a flag</h3>
+  <p>Each solved file contains a flag that looks like <code>QLE{…}</code>. It is checked here against a published hash, without being sent anywhere.</p>
+  <div class="row">
+    <input id="flag" type="text" spellcheck="false" autocomplete="off" placeholder="QLE{…}">
+    <button id="check-flag" class="button primary">Check</button>
+  </div>
+  <p id="flag-status" class="status"></p>
+
+  <h3>Keeping us honest</h3>
+  <p>The SHA-256 hash of the level 3 secret key was published with the files. When the challenge ends, the key will be released so anyone can confirm it matches and decrypt the files.</p>
+  <pre id="commitment" class="mono">loading…</pre>
+  <details><summary>SHA-256 of every challenge file</summary><pre id="file-hashes" class="mono"></pre></details>
+
+  <h3>Hall of fame</h3>
+  <p>Nobody yet. Solved level 1 or 2? Open an issue on GitHub with how you did it (not the flag). Solved level 3? Please report it privately, as described in the security policy.</p>
+</section>
+
+<section id="verify">
+  <h2>Verify it yourself</h2>
+  <p>Two implementations that share no cryptographic code, one in Python on OpenSSL and one in pure Rust, must agree on 39 test vectors and read each other's files.</p>
+  <pre class="mono">pip install -r reference/python/requirements.txt
+python3 reference/python/verify_vectors.py
+cargo test --release --locked --manifest-path rust/Cargo.toml</pre>
+  <div class="cards">
+    <article><h3><a href="https://github.com/secura-safesend/QuantumLimitlessEncryption/blob/Main/docs/SPEC.md">Specification</a></h3><p>The exact byte format and key schedule.</p></article>
+    <article><h3><a href="https://github.com/secura-safesend/QuantumLimitlessEncryption/blob/Main/docs/IMPLEMENTING.md">Implementing QLE</a></h3><p>A step-by-step guide and checklist for your own system.</p></article>
+    <article><h3><a href="https://github.com/secura-safesend/QuantumLimitlessEncryption/blob/Main/docs/KNOWN-ISSUES.md">Known issues</a></h3><p>Every known weakness of each building block, and the rule that blocks it.</p></article>
+  </div>
+</section>
+
+<section id="limits">
+  <h2>What QLE does not do</h2>
+  <ul>
+    <li>It has not been audited, fuzzed or formally verified.</li>
+    <li>It does not prove who sent a file. Signatures are planned.</li>
+    <li>It does not hide a file's size or how many recipients it has.</li>
+    <li>A stolen secret key decrypts every file ever sent to it.</li>
+    <li>Password mode uses PBKDF2, which resists guessing less well than newer password hashes. Prefer keys.</li>
+  </ul>
+</section>
+</main>
+
+<footer>
+  <p>QLE is open source: code under Apache-2.0, specification and test vectors under CC0.
+  <a href="https://github.com/secura-safesend/QuantumLimitlessEncryption">Source on GitHub</a>.</p>
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

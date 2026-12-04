@@ -23,7 +23,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
-use ml_kem::kem::{Decapsulate, Encapsulate, KeyExport};
+use ml_kem::kem::{Decapsulate, KeyExport};
 use ml_kem::{DecapsulationKey, EncapsulationKey, MlKem1024};
 use num_bigint::BigUint;
 use p384::elliptic_curve::sec1::ToEncodedPoint;
@@ -311,7 +311,11 @@ fn make_stanza(recipient: &PublicKey, file_key: &[u8; 32]) -> Result<Vec<u8>, Er
     let eph = p384::ecdh::EphemeralSecret::random(&mut OsRng);
     let eph_pk = eph.public_key().to_encoded_point(false);
     let ss_ecdh = eph.diffie_hellman(&ec_pk);
-    let (kem_ct, ss_kem) = kem_pk.encapsulate();
+    // FIPS 203 encapsulation with 32 fresh random bytes from the same
+    // operating-system generator as every other secret (rule R-11).
+    let mut m = Zeroizing::new([0u8; 32]);
+    random(&mut m[..])?;
+    let (kem_ct, ss_kem) = kem_pk.encapsulate_deterministic(&(*m).into());
     let wrap_key = recipient_wrap_key(ss_ecdh.raw_secret_bytes(), &ss_kem, eph_pk.as_bytes(), &kem_ct, &recipient.bytes);
     let mut stanza = Vec::with_capacity(STANZA);
     stanza.extend_from_slice(eph_pk.as_bytes());

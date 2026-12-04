@@ -1,0 +1,1 @@
+This file was encrypted by a QLE writer with a broken random generator. It produced the same file key and salt twice. Compare the two ciphertexts.

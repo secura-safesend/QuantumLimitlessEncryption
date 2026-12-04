@@ -67,5 +67,7 @@ python3 reference/python/qle.py decrypt my.key out.qle roundtrip.md
   register that are not yet enforced by tooling.
 - **Vectors are not reproducible byte-for-byte.** Encryption uses fresh randomness, so
   the committed files are canonical; regenerating gives different valid files.
+- **The website's WebAssembly file is committed prebuilt** (`site/pkg`). You can rebuild
+  it with `wasm/build.sh`, but byte-for-byte reproducibility has not been established.
 - **Underlying libraries.** Their audit and FIPS-validation status has not been
   confirmed from primary sources.

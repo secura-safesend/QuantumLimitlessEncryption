@@ -79,10 +79,25 @@ Use `-p` for a password instead of keys. Run `rust/target/release/qle` alone for
 
 ```
 docs/               specification and guides
+site/               the website (static; deployed with Netlify from netlify.toml)
+wasm/               WebAssembly bindings for the website; wasm/build.sh rebuilds site/pkg
+challenge/          generator for the public decryption challenge
 reference/python/   readable reference implementation, vector and interop tests
 rust/               Rust library and `qle` command-line tool (streaming, any file size)
 vectors/            test files: 9 valid, 28 that must be rejected, plus manifest.json
 ```
+
+## Website and challenge
+
+`site/` is a static website with an in-browser demo (the Rust library compiled to
+WebAssembly), a speed test, and a three-level decryption challenge. Levels 1 and 2 are
+deliberately weakened and solvable; level 3 is QLE as specified. To preview locally:
+
+```bash
+python3 -m http.server --directory site 8000
+```
+
+The challenge answers and the level 3 secret key are not in this repository.
 
 ## What QLE does not do (version 1)
 
@@ -93,6 +108,11 @@ vectors/            test files: 9 valid, 28 that must be rejected, plus manifest
 
 ## Roadmap
 
-Parallel chunk processing and a faster AES backend, WebAssembly and npm package, sender signatures
-(ML-DSA-87), fuzzing and constant-time checks in CI, an external audit, and a demo
-website with a public decryption challenge.
+Parallel chunk processing and a faster AES backend, an npm package, sender signatures
+(ML-DSA-87), fuzzing and constant-time checks in CI, and an external audit.
+
+## Licence
+
+Code is licensed under [Apache-2.0](LICENSE). The specification, guides and test
+vectors (`docs/`, `vectors/`) are dedicated to the public domain under
+[CC0 1.0](LICENSES/CC0-1.0.txt), so anyone may implement QLE freely. See [`NOTICE`](NOTICE).

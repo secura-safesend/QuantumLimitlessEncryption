@@ -1,0 +1,32 @@
+{
+ "format": "QLE1",
+ "levels": [
+  {
+   "level": 1,
+   "files": {
+    "level1.qle": "a905bfec1896427e5c20e1f3cf12971df48a87da7766848dc5c250ae2308d29d"
+   },
+   "flag_sha256": "f7b82acf9b593b8663ef2e9f86e0d635674bf895a2c971690dfb1e38bb73b111"
+  },
+  {
+   "level": 2,
+   "files": {
+    "level2-known.txt": "b2b9bf1a04fb0df48d5679df8c33201fe949ae1ae505c0d85b32bc67fe334a15",
+    "level2-known.qle": "dc39c06c13cc570c31a8d9307beed27fbfb6972f224578bb4cf5714518a095ee",
+    "level2-secret.qle": "09509ebc31b3639c5acbde4891f01e7fd3e03336bbc8d0eb9dcf7729eed59fd3"
+   },
+   "flag_sha256": "a30965fd564504eefc3036f190842c4fe8f05df1af960bfba3f643d6253c0ef9"
+  },
+  {
+   "level": 3,
+   "files": {
+    "level3-message.qle": "b3390c4775de5427678b2471dd0e505c477519a45c37a764fa24fc33f567a75f",
+    "level3-image.qle": "8d7192f4a0d1774f89399384b6e42d99962842a97fc59b245708010dbc738c39",
+    "level3-public-key.txt": "334557e7cb0f631c4e7b5f4b7cfc36ffab25f0a19c28de1f40b1eaf31f17b498"
+   },
+   "secret_key_sha256": "26253a59767ec71cc8895cb90d885410d72ddfaee9f3cc0982caa8f0f8c46f71",
+   "message_flag_sha256": "a5506a2df17a8593c68acb93f1aa13535f2759f67fe2dfc4de36f8eff6950262",
+   "image_flag_sha256": "0eaa623059d6550b389a740652c2291cd93a9f267980127729de17eb5b494549"
+  }
+ ]
+}
