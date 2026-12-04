@@ -9,11 +9,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # actions/checkout cannot fetch from a SHA-256 object-format repository,
-      # so clone with plain git.
+      # so clone with plain git. Values from the event reach the shell only
+      # through the environment, never by being pasted into the script.
       - name: Check out
+        env:
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          TOKEN: ${{ github.token }}
         run: |
-          git clone --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" .
-          git fetch --depth 1 origin "${{ github.ref }}"
+          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}" .
+          git fetch --depth 1 origin "$REF"
           git checkout --detach FETCH_HEAD
       - uses: actions/setup-python@v5
         with:
@@ -25,9 +30,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out
+        env:
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          TOKEN: ${{ github.token }}
         run: |
-          git clone --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" .
-          git fetch --depth 1 origin "${{ github.ref }}"
+          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}" .
+          git fetch --depth 1 origin "$REF"
           git checkout --detach FETCH_HEAD
       - uses: actions/setup-python@v5
         with:
@@ -46,9 +55,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out
+        env:
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          TOKEN: ${{ github.token }}
         run: |
-          git clone --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" .
-          git fetch --depth 1 origin "${{ github.ref }}"
+          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}" .
+          git fetch --depth 1 origin "$REF"
           git checkout --detach FETCH_HEAD
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo build --release --locked --target wasm32-unknown-unknown
@@ -57,9 +70,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out
+        env:
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          TOKEN: ${{ github.token }}
         run: |
-          git clone --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" .
-          git fetch --depth 1 origin "${{ github.ref }}"
+          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}" .
+          git fetch --depth 1 origin "$REF"
           git checkout --detach FETCH_HEAD
       - run: cargo install cargo-audit --locked
       - run: cargo audit --file rust/Cargo.lock
