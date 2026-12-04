@@ -18,6 +18,8 @@
 use std::io::{self, Read, Write};
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
+#[cfg(not(all(feature = "fast-aes", not(target_arch = "wasm32"))))]
+use aes_gcm::aead::AeadInPlace;
 use aes_gcm::{Aes256Gcm, Nonce};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
@@ -295,6 +297,183 @@ fn read_full(r: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
     Ok(n)
 }
 
+// ---- Payload batches (SPEC section 6) ---------------------------------------
+// Chunks are independent, so a batch of them is processed on several threads.
+
+const FULL: usize = CHUNK + TAG;
+const CHUNKS_PER_WORKER: usize = 16;
+
+/// AES-256-GCM for payload chunks. With the `fast-aes` feature (default, native
+/// builds only) this is AWS-LC's hardware-accelerated implementation; otherwise
+/// it is the pure-Rust `aes-gcm` crate. Both produce identical bytes.
+struct ChunkCipher {
+    #[cfg(all(feature = "fast-aes", not(target_arch = "wasm32")))]
+    key: aws_lc_rs::aead::LessSafeKey,
+    #[cfg(not(all(feature = "fast-aes", not(target_arch = "wasm32"))))]
+    key: Aes256Gcm,
+}
+
+#[cfg(all(feature = "fast-aes", not(target_arch = "wasm32")))]
+impl ChunkCipher {
+    fn new(key: &[u8; 32]) -> Self {
+        use aws_lc_rs::aead::{LessSafeKey, UnboundKey, AES_256_GCM};
+        ChunkCipher { key: LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key).expect("32-byte key")) }
+    }
+
+    /// `out` is `plain.len() + TAG` bytes.
+    fn seal(&self, nonce: [u8; 12], plain: &[u8], out: &mut [u8]) -> bool {
+        use aws_lc_rs::aead::{Aad, Nonce};
+        let (body, tag_out) = out.split_at_mut(plain.len());
+        body.copy_from_slice(plain);
+        match self.key.seal_in_place_separate_tag(Nonce::assume_unique_for_key(nonce), Aad::empty(), body) {
+            Ok(tag) => {
+                tag_out.copy_from_slice(tag.as_ref());
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// `piece` is ciphertext followed by its tag; `out` is `piece.len() - TAG` bytes.
+    fn open(&self, nonce: [u8; 12], piece: &[u8], out: &mut [u8]) -> bool {
+        use aws_lc_rs::aead::{Aad, Nonce};
+        let (body, tag) = piece.split_at(piece.len() - TAG);
+        self.key.open_separate_gather(Nonce::assume_unique_for_key(nonce), Aad::empty(), body, tag, out).is_ok()
+    }
+}
+
+#[cfg(not(all(feature = "fast-aes", not(target_arch = "wasm32"))))]
+impl ChunkCipher {
+    fn new(key: &[u8; 32]) -> Self {
+        ChunkCipher { key: aead(key) }
+    }
+
+    /// `out` is `plain.len() + TAG` bytes.
+    fn seal(&self, nonce: [u8; 12], plain: &[u8], out: &mut [u8]) -> bool {
+        let (body, tag_out) = out.split_at_mut(plain.len());
+        body.copy_from_slice(plain);
+        match self.key.encrypt_in_place_detached(&Nonce::from(nonce), b"", body) {
+            Ok(tag) => {
+                tag_out.copy_from_slice(&tag);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// `piece` is ciphertext followed by its tag; `out` is `piece.len() - TAG` bytes.
+    fn open(&self, nonce: [u8; 12], piece: &[u8], out: &mut [u8]) -> bool {
+        let (body, tag) = piece.split_at(piece.len() - TAG);
+        out.copy_from_slice(body);
+        self.key.decrypt_in_place_detached(&Nonce::from(nonce), b"", out, tag.into()).is_ok()
+    }
+}
+
+fn workers() -> usize {
+    #[cfg(target_arch = "wasm32")]
+    {
+        1
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::thread::available_parallelism().map_or(1, |n| n.get()).min(16)
+    }
+}
+
+/// Run `job(group_index, input_group, output_group)` for matching groups of
+/// `per` chunks, on up to `threads` threads. Returns false if any job failed.
+fn for_each_group<F>(threads: usize, chunks: usize, input: &[u8], in_size: usize, output: &mut [u8], out_size: usize, job: F) -> bool
+where
+    F: Fn(usize, &[u8], &mut [u8]) -> bool + Sync,
+{
+    let per = chunks.div_ceil(threads.max(1)).max(1);
+    let groups = input.chunks(per * in_size).zip(output.chunks_mut(per * out_size)).enumerate();
+    if threads <= 1 || chunks <= 1 {
+        return groups.map(|(g, (i, o))| job(g * per, i, o)).fold(true, |a, b| a & b);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let job = &job;
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = groups.map(|(g, (i, o))| scope.spawn(move || job(g * per, i, o))).collect();
+            handles.into_iter().map(|h| h.join().unwrap_or(false)).fold(true, |a, b| a & b)
+        })
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        groups.map(|(g, (i, o))| job(g * per, i, o)).fold(true, |a, b| a & b)
+    }
+}
+
+/// Encrypt one batch of plaintext into `sealed`. Returns the next chunk index.
+fn seal_batch(cipher: &ChunkCipher, first: u64, last_batch: bool, input: &[u8], sealed: &mut Vec<u8>, threads: usize) -> Result<u64, Error> {
+    // An empty batch only happens for an empty plaintext: one empty final chunk.
+    let chunks = input.len().div_ceil(CHUNK).max(1);
+    let end = first + chunks as u64;
+    if end > MAX_CHUNKS {
+        return Err(Error::InvalidInput("input too large"));
+    }
+    // No clear(): every byte is overwritten below, so skip the zero-fill.
+    sealed.resize(input.len() + chunks * TAG, 0);
+    let seal_one = |index: u64, plain: &[u8], out: &mut [u8]| -> bool {
+        cipher.seal(chunk_nonce(index, last_batch && index == end - 1), plain, out)
+    };
+    let ok = if input.is_empty() {
+        seal_one(first, &[], &mut sealed[..])
+    } else {
+        for_each_group(threads, chunks, input, CHUNK, sealed, FULL, |start, group_in, group_out| {
+            group_in
+                .chunks(CHUNK)
+                .zip(group_out.chunks_mut(FULL))
+                .enumerate()
+                .all(|(j, (plain, out))| seal_one(first + (start + j) as u64, plain, out))
+        })
+    };
+    if ok {
+        Ok(end)
+    } else {
+        Err(Error::InvalidInput("encryption failed"))
+    }
+}
+
+/// Verify and decrypt one batch into `plain`. Nothing is returned unless every
+/// chunk in the batch verifies. Returns the next chunk index.
+fn open_batch(cipher: &ChunkCipher, first: u64, last_batch: bool, input: &[u8], plain: &mut Vec<u8>, threads: usize) -> Result<u64, Error> {
+    let chunks = input.len().div_ceil(FULL);
+    let end = first + chunks as u64;
+    let tail = input.len() - (chunks.max(1) - 1) * FULL;
+    // No chunk at all, a chunk too short for a tag, an empty final chunk after
+    // other chunks, or too many chunks.
+    if chunks == 0 || tail < TAG || (tail == TAG && end > 1) || end > MAX_CHUNKS {
+        plain.zeroize();
+        plain.clear();
+        return Err(Error::DecryptionFailed);
+    }
+    let open_one = |index: u64, piece: &[u8], out: &mut [u8]| -> bool {
+        cipher.open(chunk_nonce(index, last_batch && index == end - 1), piece, out)
+    };
+    plain.resize(input.len() - chunks * TAG, 0);
+    let ok = if plain.is_empty() {
+        open_one(first, input, &mut [])
+    } else {
+        for_each_group(threads, chunks, input, FULL, plain, CHUNK, |start, group_in, group_out| {
+            group_in
+                .chunks(FULL)
+                .zip(group_out.chunks_mut(CHUNK))
+                .enumerate()
+                .map(|(j, (piece, out))| open_one(first + (start + j) as u64, piece, out))
+                .fold(true, |a, b| a & b)
+        })
+    };
+    if ok {
+        Ok(end)
+    } else {
+        plain.zeroize();
+        plain.clear();
+        Err(Error::DecryptionFailed)
+    }
+}
+
 // ---- Encryption (SPEC section 7) --------------------------------------------
 
 /// What a file is encrypted to.
@@ -367,28 +546,25 @@ pub fn encrypt(input: &mut impl Read, output: &mut impl Write, lock: &Lock, psk:
     output.write_all(&body)?;
     output.write_all(&mac)?;
 
-    // SPEC section 6. One chunk of look-ahead tells us which chunk is last.
-    let cipher = aead(&payload_key);
-    let mut current = Zeroizing::new(vec![0u8; CHUNK]);
-    let mut next = Zeroizing::new(vec![0u8; CHUNK]);
+    // SPEC section 6. One batch of look-ahead tells us which chunk is last.
+    let cipher = ChunkCipher::new(&payload_key);
+    let threads = workers();
+    let batch = threads * CHUNKS_PER_WORKER * CHUNK;
+    let mut current = Zeroizing::new(vec![0u8; batch]);
+    let mut next = Zeroizing::new(vec![0u8; batch]);
+    let mut sealed = Vec::new();
     let mut current_len = read_full(input, &mut current)?;
     let mut index = 0u64;
     loop {
-        let next_len = if current_len == CHUNK { read_full(input, &mut next)? } else { 0 };
+        let next_len = if current_len == batch { read_full(input, &mut next)? } else { 0 };
         let last = next_len == 0;
-        if index >= MAX_CHUNKS {
-            return Err(Error::InvalidInput("input too large"));
-        }
-        let sealed = cipher
-            .encrypt(&Nonce::from(chunk_nonce(index, last)), &current[..current_len])
-            .map_err(|_| Error::InvalidInput("encryption failed"))?;
+        index = seal_batch(&cipher, index, last, &current[..current_len], &mut sealed, threads)?;
         output.write_all(&sealed)?;
         if last {
             break;
         }
         std::mem::swap(&mut current, &mut next);
         current_len = next_len;
-        index += 1;
     }
     output.flush()?;
     Ok(())
@@ -412,9 +588,9 @@ fn read_exact_or_fail(r: &mut impl Read, buf: &mut [u8]) -> Result<(), Error> {
 
 /// Decrypt everything from `input` to `output`.
 ///
-/// This is a streaming reader: each chunk is written as soon as it has been
-/// verified. If a later chunk fails, `Err` is returned **after** earlier
-/// plaintext has been written. Callers that need all-or-nothing behaviour must
+/// This is a streaming reader: plaintext is written in batches, each only after
+/// every chunk in it has been verified. If a later batch fails, `Err` is returned
+/// **after** earlier plaintext has been written. Callers that need all-or-nothing behaviour must
 /// write to a temporary location and discard it on error (rule R-30); the `qle`
 /// command-line tool does this.
 pub fn decrypt(input: &mut impl Read, output: &mut impl Write, unlock: &Unlock, psk: Option<&[u8]>) -> Result<(), Error> {
@@ -477,32 +653,26 @@ pub fn decrypt(input: &mut impl Read, output: &mut impl Write, unlock: &Unlock, 
     }
     let payload_key = payload_key.ok_or(Error::DecryptionFailed)?;
 
-    // SPEC section 6. One chunk of look-ahead tells us which chunk is last.
-    let cipher = aead(&payload_key);
-    const FULL: usize = CHUNK + TAG;
-    let mut current = vec![0u8; FULL];
-    let mut next = vec![0u8; FULL];
+    // SPEC section 6. One batch of look-ahead tells us which chunk is last.
+    // A batch is written only after every chunk in it has verified.
+    let cipher = ChunkCipher::new(&payload_key);
+    let threads = workers();
+    let batch = threads * CHUNKS_PER_WORKER * FULL;
+    let mut current = vec![0u8; batch];
+    let mut next = vec![0u8; batch];
+    let mut plain = Zeroizing::new(Vec::new());
     let mut current_len = read_full(input, &mut current)?;
     let mut index = 0u64;
     loop {
-        let next_len = if current_len == FULL { read_full(input, &mut next)? } else { 0 };
+        let next_len = if current_len == batch { read_full(input, &mut next)? } else { 0 };
         let last = next_len == 0;
-        // Too short for a tag, or an empty final chunk after other chunks.
-        if current_len < TAG || (current_len == TAG && index > 0) || index >= MAX_CHUNKS {
-            return Err(Error::DecryptionFailed);
-        }
-        let plain = Zeroizing::new(
-            cipher
-                .decrypt(&Nonce::from(chunk_nonce(index, last)), &current[..current_len])
-                .map_err(|_| Error::DecryptionFailed)?,
-        );
+        index = open_batch(&cipher, index, last, &current[..current_len], &mut plain, threads)?;
         output.write_all(&plain)?;
         if last {
             break;
         }
         std::mem::swap(&mut current, &mut next);
         current_len = next_len;
-        index += 1;
     }
     output.flush()?;
     Ok(())

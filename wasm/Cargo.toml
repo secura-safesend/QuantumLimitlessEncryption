@@ -10,7 +10,7 @@ description = "WebAssembly bindings for QLE, used by the demo website"
 crate-type = ["cdylib"]
 
 [dependencies]
-qle = { path = "../rust" }
+qle = { path = "../rust", default-features = false }
 wasm-bindgen = "=0.2.130"
 
 [profile.release]

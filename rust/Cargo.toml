@@ -14,6 +14,12 @@ path = "src/lib.rs"
 name = "qle"
 path = "src/main.rs"
 
+[features]
+# fast-aes: use AWS-LC (hardware-accelerated assembly) for payload AES-256-GCM.
+# Needs a C compiler. Build with --no-default-features for a pure-Rust library.
+default = ["fast-aes"]
+fast-aes = ["dep:aws-lc-rs"]
+
 [dependencies]
 ml-kem = { version = "0.3", features = ["hazmat"] }
 p384 = { version = "0.13", features = ["ecdh"] }
@@ -31,6 +37,7 @@ base64 = "0.22"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rpassword = "7"
+aws-lc-rs = { version = "1", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { version = "0.2", features = ["js"] }
