@@ -20,7 +20,7 @@ const call = (op, args) =>
 
 const $ = (id) => document.getElementById(id);
 const status = (id, text, kind = "") => {
-  $(id).textContent = text;
+  $(id).textContent = (kind === "good" ? "✓ " : "") + text;
   $(id).className = "status " + kind;
 };
 const bytesLabel = (n) =>
@@ -33,7 +33,11 @@ async function busy(button, statusId, message, work) {
   try {
     await work();
   } catch (error) {
-    status(statusId, error.message, "bad");
+    const hint =
+      error.message === "decryption failed"
+        ? "Decryption failed. Check the key or password, the file, and that the right mode is selected above."
+        : error.message;
+    status(statusId, "Error: " + hint, "bad");
   } finally {
     button.disabled = false;
   }
@@ -52,7 +56,7 @@ let mode = "key";
 for (const tab of document.querySelectorAll("[data-mode]")) {
   tab.addEventListener("click", () => {
     mode = tab.dataset.mode;
-    for (const t of document.querySelectorAll("[data-mode]")) t.setAttribute("aria-selected", t === tab);
+    for (const t of document.querySelectorAll("[data-mode]")) t.setAttribute("aria-pressed", t === tab);
     $("key-fields").hidden = mode !== "key";
     $("password-fields").hidden = mode !== "password";
   });
@@ -70,7 +74,9 @@ $("generate").addEventListener("click", () =>
 $("reveal").addEventListener("click", () => {
   const field = $("secret-key");
   field.type = field.type === "password" ? "text" : "password";
-  $("reveal").textContent = field.type === "password" ? "Show" : "Hide";
+  const hidden = field.type === "password";
+  $("reveal").textContent = hidden ? "Show" : "Hide";
+  $("reveal").setAttribute("aria-label", hidden ? "Show secret key" : "Hide secret key");
 });
 
 // ---- Encrypt -------------------------------------------------------------------
@@ -86,6 +92,10 @@ async function plaintextInput() {
 
 $("encrypt").addEventListener("click", () =>
   busy($("encrypt"), "encrypt-status", "Encrypting…", async () => {
+    // Forget the previous result first, so a failed attempt leaves nothing stale.
+    sealed = null;
+    $("cipher-box").hidden = true;
+    $("download-sealed").hidden = true;
     const { data, name } = await plaintextInput();
     const started = performance.now();
     if (mode === "key") {
@@ -93,7 +103,7 @@ $("encrypt").addEventListener("click", () =>
       if (!publicKey) throw new Error("Generate a key pair or paste a public key first.");
       sealed = await call("encryptRecipient", { data, publicKey });
     } else {
-      const password = $("password").value;
+      const password = $("password").value.normalize("NFC");
       if (!password) throw new Error("Enter a password first.");
       sealed = await call("encryptPassword", { data, password });
     }
@@ -103,11 +113,15 @@ $("encrypt").addEventListener("click", () =>
     offerDownload("download-sealed", sealed, name + ".qle");
     status(
       "encrypt-status",
-      `Encrypted ${bytesLabel(data.length)} into ${bytesLabel(sealed.length)} in ${ms.toFixed(0)} ms. Nothing left this tab.`,
+      `Encrypted ${bytesLabel(data.length)} into ${bytesLabel(sealed.length)} in ${ms.toFixed(0)} ms. No data was sent anywhere.`,
       "good",
     );
   }),
 );
+
+$("clear-file").addEventListener("click", () => {
+  $("file-input").value = "";
+});
 
 // ---- Decrypt -------------------------------------------------------------------
 function showPlaintext(bytes) {
@@ -147,7 +161,7 @@ $("decrypt").addEventListener("click", () =>
       if (!secret) throw new Error("A secret key is needed to decrypt.");
       plain = await call("decryptSecret", { data, secret });
     } else {
-      plain = await call("decryptPassword", { data, password: $("password").value });
+      plain = await call("decryptPassword", { data, password: $("password").value.normalize("NFC") });
     }
     showPlaintext(plain);
     status("decrypt-status", `Decrypted and verified ${bytesLabel(plain.length)}.`, "good");

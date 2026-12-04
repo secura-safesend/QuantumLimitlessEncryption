@@ -1,0 +1,39 @@
+# Cryptographic dependencies
+
+QLE implements no cryptographic primitive itself. This table lists what each
+implementation relies on. **Audit status has not been confirmed from primary sources for
+any of them**; treat every entry as unaudited until a report is cited here.
+
+## Rust library (`rust/`)
+
+| Crate | Used for | Notes |
+|---|---|---|
+| `ml-kem` (RustCrypto) | ML-KEM-1024 | Pure Rust. Audit status unconfirmed |
+| `p384` (RustCrypto) | ECDH on P-384, point validation | Pure Rust. Audit status unconfirmed |
+| `aws-lc-rs` | AES-256-GCM for payload chunks (default `fast-aes` feature, native only) | Rust wrapper around AWS-LC (C and assembly). A FIPS-validated build of AWS-LC exists, but QLE does not use or claim it |
+| `aes-gcm` (RustCrypto) | AES-256-GCM for the file-key wrap; payload chunks without `fast-aes` and in WebAssembly | Pure Rust. Audit status unconfirmed |
+| `hkdf`, `hmac`, `sha2`, `pbkdf2` (RustCrypto) | HKDF-SHA-384, HMAC-SHA-384, SHA-384, PBKDF2-HMAC-SHA-512 | Pure Rust |
+| `getrandom` | Operating-system random generator; the only source of randomness | |
+| `subtle` | Constant-time comparison | |
+| `zeroize` | Wiping secrets from memory | |
+| `crypto-bigint` (RustCrypto, through `p384`) | Reducing a 56-byte secret to a P-384 scalar | Version 0.7.6 or later, which fixes timing advisory RUSTSEC-2026-0387 |
+| `ctrlc`, `rpassword`, `unicode-normalization` | Command-line tool only: clean-up on interrupt, password prompt, password normalisation | Not cryptographic |
+
+The full, pinned dependency set is in `rust/Cargo.lock` and `wasm/Cargo.lock`.
+`cargo audit` checks both against the RustSec advisory database in CI.
+
+## Python reference (`reference/python/`)
+
+| Package | Used for | Notes |
+|---|---|---|
+| `cryptography` (version 50 or later) | ML-KEM-1024, P-384, AES-256-GCM, through OpenSSL | The version is a floor, not a pin |
+| Python standard library `hashlib`, `hmac` | SHA-384, HMAC, PBKDF2 (OpenSSL underneath) | |
+
+The Python reference is written for readability. Python cannot guarantee constant-time
+behaviour or wipe secrets from memory, so it is a specification aid, not a product.
+
+## Shared code between the two implementations
+
+The two implementations are independent in everything except, by default, bulk AES-GCM:
+AWS-LC and OpenSSL share ancestry. Building the Rust library with
+`--no-default-features` uses pure-Rust AES-GCM instead, and CI runs the tests both ways.

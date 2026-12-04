@@ -23,8 +23,6 @@ jobs:
   rust-and-interop:
     runs-on: ubuntu-latest
     steps:
-      # actions/checkout cannot fetch from a SHA-256 object-format repository,
-      # so clone with plain git.
       - name: Check out
         run: |
           git clone --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" .
@@ -35,5 +33,31 @@ jobs:
           python-version: "3.13"
       - run: pip install -r reference/python/requirements.txt
       - run: cargo test --release --locked --manifest-path rust/Cargo.toml
+      - name: Tests with pure-Rust cryptography only
+        run: cargo test --release --locked --no-default-features --manifest-path rust/Cargo.toml
+      - run: cargo clippy --release --all-targets --manifest-path rust/Cargo.toml -- -D warnings
       - run: cargo build --release --locked --manifest-path rust/Cargo.toml
       - run: python3 reference/python/interop_test.py rust/target/release/qle
+      - run: python3 tests/e2e.py rust/target/release/qle
+  wasm-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        run: |
+          git clone --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" .
+          git fetch --depth 1 origin "${{ github.ref }}"
+          git checkout --detach FETCH_HEAD
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo build --release --locked --target wasm32-unknown-unknown
+        working-directory: wasm
+  dependency-advisories:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        run: |
+          git clone --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" .
+          git fetch --depth 1 origin "${{ github.ref }}"
+          git checkout --detach FETCH_HEAD
+      - run: cargo install cargo-audit --locked
+      - run: cargo audit --file rust/Cargo.lock
+      - run: cargo audit --file wasm/Cargo.lock

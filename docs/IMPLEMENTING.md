@@ -1,7 +1,7 @@
 # Implementing QLE in your own system
 
 QLE needs only standard building blocks, so you can implement it in any language
-with a modern cryptographic library. The Python reference is about 300 lines; the Rust
+with a modern cryptographic library. The Python reference is about 350 lines; the Rust
 library in `rust/src/lib.rs` shows a streaming implementation.
 
 ## What your library must provide
@@ -15,13 +15,16 @@ library in `rust/src/lib.rs` shows a streaming implementation.
 | PBKDF2-HMAC-SHA-512 | Only for password mode |
 | A secure random generator | From the operating system |
 
-Known to work: OpenSSL 3.5 or later (and anything built on it), RustCrypto.
-For government use, call a FIPS 140-3 validated module instead of a general library.
+Known to work: OpenSSL 3.5 or later (and anything built on it), RustCrypto, AWS-LC.
+
+QLE is not a FIPS-approved scheme, and building it on a FIPS-validated module does not
+make it one; see "Standards status" in the specification.
 
 ## Steps
 
 1. **Keys** — [SPEC section 3](SPEC.md#3-keys). Derive the key pair from the 32-byte
-   seed. Check: your public keys match `keys` in `vectors/manifest.json`.
+   seed. Check: your public keys match `keys` in `vectors/manifest.json`, and you accept
+   or reject every entry in `public_keys` and `key_texts` as marked.
 2. **Decrypt first** — [SPEC sections 4 to 6 and 8](SPEC.md#8-decryption). Check: every
    `ok-*` vector decrypts to the listed SHA-256.
 3. **Reject bad input.** Check: every `bad-*` vector fails. Each one targets a specific
@@ -41,7 +44,11 @@ For government use, call a FIPS 140-3 validated module instead of a general libr
 - [ ] Trailing bytes after the final chunk rejected.
 - [ ] Fresh file key, ephemeral key, encapsulation and salt for every file; never caller-supplied.
 - [ ] Secrets wiped from memory where the language allows.
-- [ ] All 39 vectors pass in your CI.
+- [ ] Passwords and pre-shared keys checked: 1 to 128 bytes with no zero byte; exactly 32 bytes.
+- [ ] Key text decoding is strict: canonical unpadded base64url only.
+- [ ] An invalid stanza is skipped, not fatal.
+- [ ] Output files are created privately and never overwrite an existing file.
+- [ ] All 58 vector checks pass in your CI.
 
 ## API shape we recommend
 

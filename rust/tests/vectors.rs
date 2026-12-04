@@ -26,6 +26,17 @@ fn all_vectors() {
         assert!(parsed.public_key() == PublicKey::from_text(key["public_key_text"].as_str().unwrap()).unwrap());
         checked += 1;
     }
+    for item in manifest["public_keys"].as_array().unwrap() {
+        let bytes = hex::decode(item["public_key"].as_str().unwrap()).unwrap();
+        assert_eq!(PublicKey::from_bytes(&bytes).is_ok(), item["valid"].as_bool().unwrap(), "public key: {}", item["note"]);
+        checked += 1;
+    }
+    for item in manifest["key_texts"].as_array().unwrap() {
+        let text = item["text"].as_str().unwrap();
+        let ok = if text.trim().starts_with("QLE1SEC_") { SecretKey::from_text(text).is_ok() } else { PublicKey::from_text(text).is_ok() };
+        assert_eq!(ok, item["valid"].as_bool().unwrap(), "key text: {}", item["note"]);
+        checked += 1;
+    }
     for case in manifest["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let data = std::fs::read(format!("{dir}/{}", case["file"].as_str().unwrap())).unwrap();
@@ -48,7 +59,7 @@ fn all_vectors() {
         }
         checked += 1;
     }
-    assert_eq!(checked, 39);
+    assert_eq!(checked, 58);
 }
 
 #[test]
@@ -90,6 +101,9 @@ fn rejects_bad_inputs() {
     assert!(qle::encrypt(&mut &b""[..], &mut out, &Lock::Recipients(&[a.public_key()]), Some(&[0u8; 31])).is_err());
     assert!(qle::encrypt(&mut &b""[..], &mut out, &Lock::Password { password: b"x", iterations: 1000 }, None).is_err());
     assert!(qle::encrypt(&mut &b""[..], &mut out, &Lock::Password { password: b"", iterations: 600_000 }, None).is_err());
+    assert!(qle::encrypt(&mut &b""[..], &mut out, &Lock::Password { password: b"zero\0inside", iterations: 600_000 }, None).is_err());
+    assert!(qle::encrypt(&mut &b""[..], &mut out, &Lock::Password { password: &[b'x'; 129], iterations: 600_000 }, None).is_err());
+    assert!(qle::encrypt(&mut &b""[..], &mut out, &Lock::Recipients(&[a.public_key()]), Some(&[0u8; 33])).is_err());
     let mut bytes = a.public_key().as_bytes().to_vec();
     bytes[0] = 0x02;
     assert!(PublicKey::from_bytes(&bytes).is_err());

@@ -19,6 +19,25 @@ for seed_hex, key in manifest["keys"].items():
     failed += not ok
     print(("PASS" if ok else "FAIL"), "keygen", seed_hex[:16])
 
+for item in manifest["public_keys"]:
+    try:
+        qle.parse_public(bytes.fromhex(item["public_key"]))
+        got = True
+    except ValueError:
+        got = False
+    failed += got != item["valid"]
+    print(("PASS" if got == item["valid"] else "FAIL"), "public key:", item["note"])
+
+for item in manifest["key_texts"]:
+    text = item["text"].strip()
+    try:
+        (qle.decode_public if text.startswith(qle.PUB_PREFIX) else qle.decode_secret)(text)
+        got = True
+    except ValueError:
+        got = False
+    failed += got != item["valid"]
+    print(("PASS" if got == item["valid"] else "FAIL"), "key text:", item["note"])
+
 for case in manifest["cases"]:
     data = (VEC / case["file"]).read_bytes()
     kwargs = {
@@ -38,6 +57,7 @@ for case in manifest["cases"]:
     failed += not ok
     print(("PASS" if ok else "FAIL"), case["name"])
 
-total = len(manifest["keys"]) + len(manifest["cases"])
+total = (len(manifest["keys"]) + len(manifest["public_keys"]) + len(manifest["key_texts"])
+         + len(manifest["cases"]))
 print(f"{total - failed}/{total} passed")
 sys.exit(1 if failed else 0)

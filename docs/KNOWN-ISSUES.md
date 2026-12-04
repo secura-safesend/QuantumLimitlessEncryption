@@ -1,11 +1,14 @@
 # QLE known-issues register
 
 This register lists every weakness we know of in each building block of QLE, and the
-concrete rule in the QLE design that prevents it. Each rule has an ID (`R-nn`) that the
-specification and the test suite must reference. A rule without a test is not done.
+rule in the QLE design that is meant to prevent it. Each rule has an ID (`R-nn`).
 
-**Honest limit:** nobody can prove the absence of *unknown* flaws. Section 9 lists what
-we do to limit the damage if one is found. That is the most any encryption system can offer.
+**A rule is a requirement, not a claim that it is enforced.** Section 9 lists, rule by
+rule, what enforces it today. Several rules are not yet enforced by any test or tool,
+and that section says so.
+
+**Honest limit:** nobody can prove the absence of *unknown* flaws. Section 10 lists what
+limits the damage if one is found.
 
 Status key: **Design** = prevented by the format itself. **Impl** = must be enforced by
 every implementation and covered by a test vector. **Accepted** = a documented limit we
@@ -20,9 +23,9 @@ Last reviewed: 2026-12-04.
 | # | Known issue | QLE rule | Status |
 |---|---|---|---|
 | 1.1 | Broken by a large quantum computer (Shor's algorithm). Recorded data can be decrypted later. | R-01: P-384 is never used alone; always inside the hybrid with ML-KEM-1024. | Design |
-| 1.2 | Invalid-curve attacks: a public key that is not on the curve leaks the private key over repeated use. | R-02: every received public key is fully validated (on curve, in range, not the identity) before use; negative test vectors cover each case. | Impl |
+| 1.2 | Invalid-curve attacks: a public key that is not on the curve leaks the private key over repeated use. | R-02: every received public key is fully validated (on curve, in range, not the identity) before use. | Impl |
 | 1.3 | Several encodings of one point (compressed, uncompressed, hybrid) allow malleability and parser bugs. | R-02a: exactly one encoding is accepted (uncompressed, 97 bytes); the exact bytes are bound into the combined secret. | Design |
-| 1.4 | Variable-time scalar multiplication or incomplete addition formulas leak the private key through timing. | R-03: only constant-time implementations with complete formulas are allowed; listed in the dependency table. | Impl |
+| 1.4 | Variable-time scalar multiplication or incomplete addition formulas leak the private key through timing. | R-03: only constant-time implementations with complete formulas are allowed; see [`DEPENDENCIES.md`](DEPENDENCIES.md). | Impl |
 | 1.5 | Roughly 192-bit classical security, not 256-bit. | R-04: QLE documents its level as "about 192-bit classical, NIST category 5 post-quantum". Marketing must not say more. | Accepted |
 | 1.6 | Some cryptographers distrust the origin of the NIST curve constants. No weakness has been shown. | R-01: the hybrid means a P-384 failure alone does not break QLE. | Accepted |
 
@@ -31,14 +34,14 @@ Last reviewed: 2026-12-04.
 | # | Known issue | QLE rule | Status |
 |---|---|---|---|
 | 2.1 | Young algorithm. Lattice cryptanalysis is still improving; a mathematical break is possible. | R-01: hybrid. QLE stays secure if either P-384 or ML-KEM holds. An optional pre-shared key (R-38) covers the case where both fail. | Design |
-| 2.2 | KyberSlash 1 and 2: secret-dependent division timing recovered private keys in minutes to hours from many implementations, including the reference code. | R-03, plus R-05: the chosen library must post-date the KyberSlash fixes and be checked with a constant-time analysis tool in CI. | Impl |
+| 2.2 | KyberSlash 1 and 2: secret-dependent division timing recovered private keys in minutes to hours from many implementations, including the reference code. | R-03, plus R-05: the chosen library must post-date the KyberSlash fixes and be checked with a constant-time analysis tool. | Impl |
 | 2.3 | Further timing leaks found in *patched* implementations (compiler-introduced branches, plaintext-checking oracles in decapsulation). | R-05, and R-06: decryption returns one single generic error for every failure, with no timing difference between failure kinds. | Impl |
-| 2.4 | Power and fault attacks on embedded devices (for example key recovery on Cortex-M4). | R-07: physical side channels are out of scope for v1 and stated so in the threat model. | Accepted |
-| 2.5 | Missing input validation: FIPS 203 requires a modulus check on encapsulation keys and length checks on ciphertexts. Skipping them has caused real bugs. | R-08: all FIPS 203 input checks are mandatory; negative test vectors cover each. | Impl |
+| 2.4 | Power and fault attacks on embedded devices (for example key recovery on Cortex-M4). | R-07: physical side channels are out of scope for v1; see [`THREAT-MODEL.md`](THREAT-MODEL.md). | Accepted |
+| 2.5 | Missing input validation: FIPS 203 requires a modulus check on encapsulation keys and length checks on ciphertexts. Skipping them has caused real bugs. | R-08: all FIPS 203 input checks are mandatory. | Impl |
 | 2.6 | Decapsulation failure is silent by design (implicit rejection returns a pseudo-random key). | R-09: the header MAC (R-20) detects a wrong key; nothing is decrypted before it verifies. | Design |
 | 2.7 | Private-key format confusion (64-byte seed versus expanded key) has caused interoperability and validation bugs. | R-10: QLE stores only the seed; expanded keys are never serialised. | Design |
 | 2.8 | Bad randomness at encapsulation exposes the shared secret. | R-11: randomness comes only from the operating system generator (or the validated module's generator); failure aborts. | Impl |
-| 2.9 | Bugs have been reported even in formally verified libraries and their specifications. "Verified" is not "bug-free". | R-12: two independent implementations must agree on all vectors, including official NIST vectors. | Impl |
+| 2.9 | Bugs have been reported even in formally verified libraries and their specifications. "Verified" is not "bug-free". | R-12: two independent implementations must agree on all vectors. | Impl |
 | 2.10 | Large sizes: public key 1568 bytes, ciphertext 1568 bytes per recipient. | Documented; acceptable for files, heavy for very short messages. | Accepted |
 
 ## 3. The hybrid combiner (ML-KEM-1024 + P-384)
@@ -47,14 +50,14 @@ Last reviewed: 2026-12-04.
 |---|---|---|---|
 | 3.1 | Naive combiners (hash only the two secrets) are not secure in general. | R-13: the combiner hashes both shared secrets and binds both ciphertexts and the full recipient public key (SPEC 5.1). | Design |
 | 3.2 | The IETF hybrid-KEM combiners are still Internet-Drafts, and use SHA-3, which is outside the CNSA 2.0 list. QLE therefore uses its own SP 800-56C-style HKDF-SHA-384 combiner. | R-14: this combiner is simple and follows a NIST pattern, but it is QLE-specific and has no published proof. It is a priority item for external review. | Accepted |
-| 3.4 | The NSA does not require hybrids and has said it wants standalone ML-KEM-1024; its concern is complexity, not security. European agencies require hybrids. | R-01 stands: QLE is hybrid. See section 10 for the trade-off. | Accepted |
+| 3.4 | The NSA does not require hybrids and has said it wants standalone ML-KEM-1024; its concern is complexity, not security. The German and French agencies (BSI, ANSSI) recommend hybrids. | R-01 stands: QLE is hybrid. See section 10 for the trade-off. | Accepted |
 
 ## 4. AES-256-GCM (bulk cipher, FIPS 197 and NIST SP 800-38D)
 
 | # | Known issue | QLE rule | Status |
 |---|---|---|---|
 | 4.1 | Nonce reuse under one key is catastrophic: it reveals plaintext differences and the authentication key, allowing unlimited forgeries. | R-15: every file has a fresh random 256-bit file key; the nonce is a chunk counter, never random and never caller-supplied. | Design |
-| 4.2 | Not key-committing: one ciphertext can be valid under several keys ("invisible salamanders", partitioning-oracle password attacks). | R-20: header MAC (HMAC-SHA-384) commits to the file key before any chunk is opened. | Design |
+| 4.2 | Not key-committing: one ciphertext can be valid under several keys ("invisible salamanders", partitioning-oracle password attacks). | R-20: header MAC (HMAC-SHA-384) commits to the file key before any chunk is opened. The 48-byte key wrap itself is not committing, so a crafted file can pass the unwrap step under a few candidate keys; all but one then fail the MAC. | Design |
 | 4.3 | One message is limited to about 64 GiB. | R-16: fixed 64 KiB chunks, far below the limit. | Design |
 | 4.3a | The file key is wrapped with an all-zero nonce. | Safe only because each wrap key is used once (fresh ephemeral key, encapsulation or salt per file). R-15a: these values are never caller-supplied. | Design |
 | 4.4 | Limits on the number of encryptions per key; counter overflow for huge files. | R-17: maximum chunk count is fixed in the spec; writers and readers must fail at the limit. | Impl |
@@ -77,10 +80,10 @@ Last reviewed: 2026-12-04.
 
 | # | Known issue | QLE rule | Status |
 |---|---|---|---|
-| 6.1 | Not memory-hard: attackers with GPUs or custom chips guess passwords far faster than with Argon2id. This is the main cost of staying inside the federal algorithm list. | R-25: a high mandatory minimum iteration count fixed in the spec; the CLI generates high-entropy passphrases and recommends key files over passwords. | Accepted |
+| 6.1 | Not memory-hard: attackers with GPUs or custom chips guess passwords far faster than with Argon2id. This is the main cost of staying inside the federal algorithm list. | R-25: a high mandatory minimum iteration count fixed in the spec; the `qle` tool refuses new passwords shorter than 12 characters. Keys are recommended over passwords. | Accepted |
 | 6.2 | A crafted file can demand a huge iteration count and stall the reader. | R-26: readers enforce an upper bound before running the KDF. | Impl |
 | 6.3 | No algorithm can save a weak password. | R-27: documented. | Accepted |
-| 6.4 | Passwords longer than the hash block are pre-hashed, creating trivially equivalent passwords. | R-27a: QLE limits password length to the block size (128 bytes). | Design |
+| 6.4 | Passwords longer than the hash block are pre-hashed, creating trivially equivalent passwords. | R-27a: QLE limits password length to the block size (128 bytes) and forbids zero bytes, because HMAC zero-pads short keys and a trailing zero byte would otherwise give an equivalent password. | Design |
 | 6.5 | Asking for more output than one hash length multiplies the defender's cost but not the attacker's. | R-27b: QLE derives at most 64 bytes, then expands with HKDF. | Design |
 | 6.6 | Partitioning-oracle attacks on password-based encryption. | R-20. | Design |
 | 6.7 | Salt reuse lets one guessing effort attack many files. | R-28: fresh random 16-byte salt per file. | Design |
@@ -88,7 +91,7 @@ Last reviewed: 2026-12-04.
 ## 7. Removed from the design
 
 X25519, X-Wing, ChaCha20-Poly1305, AEGIS-256 and Argon2id were in earlier drafts. They
-were removed so that QLE has a single suite built only from FIPS-approved algorithms.
+were removed so that QLE has a single suite built only from NIST-approved algorithms.
 Their issue lists are in the git history of this file.
 
 ## 8. The QLE construction itself (streaming format and usage)
@@ -98,50 +101,79 @@ Their issue lists are in the git history of this file.
 | 8.1 | Truncation: an attacker cuts the file at a chunk boundary. | R-29: the last chunk carries a "final" flag inside its nonce; a stream without it is an error. | Design |
 | 8.2 | Reordering, duplicating or dropping chunks. | R-29: the chunk counter is in the nonce. | Design |
 | 8.3 | Splicing chunks between two files. | R-15: different file keys. | Design |
-| 8.4 | Header tampering (suite, parameters, recipients). | R-20: the header MAC covers every header byte. | Design |
+| 8.4 | Header tampering (mode, flags, parameters, recipients). | R-20: the header MAC covers every header byte. | Design |
 | 8.5 | A malicious sender gives different recipients different content. | R-20: one file key, committed by the header MAC. | Design |
-| 8.6 | Streaming readers act on early chunks before the whole file is verified. | R-30: documented; the API offers an "all or nothing" mode that buffers to a temporary file. | Accepted |
-| 8.7 | Parser bugs: integer overflow, unbounded allocation, malformed lengths. | R-31: fixed-size fields wherever possible, strict limits on the rest, memory-safe languages, continuous fuzzing. | Impl |
+| 8.6 | Streaming readers act on early chunks before the whole file is verified. | R-30: documented in the spec and threat model. The `qle` tool writes to a temporary file and discards it on failure; library callers must do the same. | Accepted |
+| 8.7 | Parser bugs: integer overflow, unbounded allocation, malformed lengths. | R-31: fixed-size fields wherever possible, strict limits on the rest, memory-safe languages, and fuzzing. | Impl |
 | 8.8 | No sender authentication: anyone can encrypt to a recipient. | R-32: v1 is confidentiality-only and says so. ML-DSA-87 signatures are planned for v1.1. | Accepted |
-| 8.9 | No forward secrecy: a stolen private key decrypts all past files. | R-33: inherent to file encryption; documented, with key-rotation guidance. | Accepted |
+| 8.9 | No forward secrecy: a stolen private key decrypts all past files. | R-33: inherent to file encryption; documented in the threat model. | Accepted |
 | 8.10 | File size and recipient count are visible. | R-34: documented; optional padding is planned. | Accepted |
-| 8.11 | Keys linger in memory, swap or crash dumps. | R-35: secrets are zeroised on drop in native code. Not guaranteed in browsers; documented. | Impl |
+| 8.11 | Keys linger in memory, swap or crash dumps. | R-35: the Rust library wipes the secrets it holds directly and enables wiping in its ML-KEM and AES-GCM libraries. Some intermediate values inside dependencies (for example the HKDF state) are not wiped. Not possible in Python or browsers. | Impl |
 | 8.12 | Browser-delivered code can be altered by the server on any page load. | R-36: the website demo is labelled "not for real secrets"; the CLI and packages are the supported route. | Accepted |
-| 8.13 | A future break of every public-key algorithm in QLE. | R-38: optional pre-shared key mixed into key derivation; the file stays secure while that key is secret. | Design |
-| 8.14 | Supply-chain compromise of a dependency. | R-37: minimal dependencies, pinned versions with a lock file, automated advisory checks, and a table of each dependency's audit status. | Impl |
+| 8.13 | Downgrade to a weaker algorithm through negotiation. | R-22: there is exactly one algorithm set and nothing is negotiated; the format version is the magic value. | Design |
+| 8.13a | A future break of every public-key algorithm in QLE. | R-38: optional pre-shared key mixed into key derivation; the file stays secure while that key is secret. | Design |
+| 8.14 | Supply-chain compromise of a dependency. | R-37: pinned versions with lock files, an automated advisory check, and a table of each direct dependency ([`DEPENDENCIES.md`](DEPENDENCIES.md)). | Impl |
 
-## 9. Unknown issues: what limits the damage
+## 9. What enforces each rule today
+
+"Vectors" means the files in `vectors/`, checked by both implementations. "Rust tests"
+means `rust/tests/`. **NOT YET** means nothing automated enforces the rule.
+
+| Rule | Enforced today by |
+|---|---|
+| R-01, R-13, R-22 | The format itself; vectors |
+| R-02, R-02a | Vectors `bad-ephemeral-key`, `bad-point-not-uncompressed` (a fully consistent file that only this rule rejects); the `public_keys` list in the manifest (wrong length, wrong prefix, off-curve, all-zero point). Relies on the P-384 library's validation |
+| R-03, R-05 | **NOT YET.** No constant-time analysis is run. The header MAC comparison uses a constant-time function. `cargo audit` did flag a published timing advisory in an older big-integer library (RUSTSEC-2026-0387); the dependency was upgraded past it |
+| R-06 | One error value in both implementations; every `bad-*` vector must return it. Timing equality is **NOT YET** measured |
+| R-08 | The `public_keys` list in the manifest (ML-KEM key with a coefficient not below q, wrong lengths); vector `bad-kem-ciphertext`. Relies on the ML-KEM library's checks |
+| R-09, R-20 | Vectors `bad-header-mac`, `bad-wrapped-key`, `bad-unknown-flag`; Rust test `every_single_bit_flip_is_rejected` |
+| R-10 | Key format (seed only); key-derivation checks in the vector manifest |
+| R-11, R-15, R-15a | Code review only. The API takes no nonce, key or salt from callers |
+| R-12 | 58 vector checks (40 files, 2 key derivations, 16 key-parsing cases) run by Python and Rust; 43 interop checks. Official NIST ML-KEM vectors are **NOT YET** included |
+| R-16, R-17, R-18 | Constants in the spec and code. The chunk-count limit is **NOT YET** tested (it needs a 256 TiB input) |
+| R-19, R-19a | Rust decrypts a batch fully before releasing it. The pure-Rust AES is a constant-time bitsliced implementation when hardware AES is unavailable; this is the library's property and is **NOT YET** verified here |
+| R-23, R-24 | Fixed labels in the spec; vectors |
+| R-25, R-26 | Vectors `bad-password-iterations-low`, `bad-password-iterations-high`; `qle` tool minimum password length (interop test) |
+| R-27a, R-27b, R-28 | Vector `bad-password-trailing-zero`; Rust test `rejects_bad_inputs` (length, zero byte) |
+| R-29 | Vectors `bad-truncated-*`, `bad-chunks-swapped`, `bad-chunk-duplicated`, `bad-trailing-data`, `bad-empty-final-chunk`, `bad-missing-final-flag`; Rust truncation and batch-boundary tests |
+| R-30 | `qle` tool: private temporary file, removed on failure or interruption, never moved over an existing file; interop test checks no partial output is left and nothing is overwritten |
+| R-31 | Rust test `garbage_never_panics_or_decrypts` (3,000 pseudo-random inputs). Coverage-guided fuzzing is **NOT YET** set up |
+| R-35 | `zeroize` on secrets in Rust. Not verified by tooling; not possible in Python or browsers |
+| R-37 | Lock files; `cargo audit` in CI. Audit status of dependencies is unconfirmed (see `DEPENDENCIES.md`) |
+| R-38 | Vectors `ok-*-psk`, `bad-psk-*` (including a zero-padded key) |
+
+## 10. Unknown issues: what limits the damage
 
 We cannot list what nobody has found. These measures bound the harm:
 
 1. **Hybrid key exchange.** Two unrelated mathematical problems must both fail.
-2. **No home-made primitives.** Every algorithm has years of public analysis.
-3. **One suite per version.** There is no negotiation and no choice to get wrong. A broken algorithm is retired by a new format version; old files remain readable, new files stop using it.
+2. **No home-made primitives.** Every algorithm has years of public analysis. The way
+   they are combined is QLE's own and has not had that analysis.
+3. **One suite per version.** There is no negotiation and no choice to get wrong. A
+   broken algorithm is retired by a new format version.
 4. **Conservative limits.** Data and usage limits sit far below the best known attacks.
-5. **Two independent implementations** that must agree on every test vector, positive and negative.
-6. **Continuous fuzzing and constant-time checks** in CI.
-7. **Public specification, bug bounty and disclosure policy** (`SECURITY.md`).
-8. **External audit before any "stable" label.** Until then QLE is marked experimental.
-9. **This register is reviewed on every release** and whenever a new attack is published.
+5. **Two implementations** that must agree on every test vector, positive and negative.
+6. **Public specification and a private reporting channel** (`SECURITY.md`).
+7. **This register is reviewed on every release** and whenever a new attack is published.
 
-## 10. Open items and decisions
+Not yet in place, and needed before any "stable" label: an external audit,
+coverage-guided fuzzing, constant-time verification, and a formal analysis of the combiner.
+
+## 11. Open items and decisions
 
 - **Combiner (3.2).** QLE v1 uses its own HKDF-SHA-384 combiner to stay inside the
-  CNSA 2.0 hash list. The alternative is to adopt an IETF draft combiner (SHA-3 based)
-  once one is published as an RFC.
-- **Hybrid versus standalone ML-KEM-1024 (3.4).** Current choice: hybrid. Switching to
-  standalone would match the NSA's stated preference but remove the safety net against
-  an ML-KEM flaw or implementation bug.
-- **Library choice.** The implementation should call a FIPS 140-3 validated module. Which
-  validated modules include ML-KEM-1024 today has not been checked yet. The dependency
-  table must cite certificates and primary audit reports.
-- **Browser support.** AES-256-GCM, P-384 and HKDF are built into browsers; ML-KEM-1024
-  availability in browsers has not been checked and may need WebAssembly.
+  CNSA 2.0 hash list. The alternative is to adopt an IETF combiner (SHA-3 based) once
+  one is published as an RFC.
+- **Hybrid versus standalone ML-KEM-1024 (3.4).** Current choice: hybrid.
+- **FIPS route.** QLE is not FIPS compliant. Its fixed-nonce key wrap, counter nonces
+  and seed-derived keys are QLE's own constructions and would need review against
+  FIPS 140-3 rules before any compliance claim. Using a validated module for the
+  primitives would not by itself make QLE compliant.
+- **Prior art.** age (v1.3.0 and later) ships an `mlkem768x25519` hybrid recipient and a
+  chunked payload design that QLE's resembles. A detailed comparison of the two
+  formats has not been done.
 - Bugs were reported in 2026 against a formally verified ML-KEM library and its
-  specification, by a competing research group; not independently confirmed here. This
-  reinforces R-12.
-- age (v1.3.0 and later) ships an `mlkem768x25519` hybrid recipient. QLE should study
-  its format and any issues reported against it before the spec is frozen.
+  specification, by a competing research group; not independently confirmed here.
 
 ## Sources
 

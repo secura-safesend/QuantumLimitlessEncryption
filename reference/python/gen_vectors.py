@@ -29,6 +29,8 @@ def pattern(n):
 
 
 cases = []
+public_keys = []   # binary public keys that must be accepted or rejected
+key_texts = []     # text encodings that must be accepted or rejected
 
 
 def add(name, data, expect, note, *, seed=None, password=None, psk=None):
@@ -45,7 +47,7 @@ def add(name, data, expect, note, *, seed=None, password=None, psk=None):
         "file": f"{name}.qle",
         "note": note,
         "seed": seed.hex() if seed else None,
-        "password": password.decode() if password else None,
+        "password": password.decode() if password else None,  # may contain U+0000
         "psk": psk.hex() if psk else None,
         "valid": expect is not None,
         "plaintext_len": len(expect) if expect is not None else None,
@@ -114,12 +116,55 @@ add("bad-unknown-flag", raw_recipient_file(msg, flags=0x02), None,
     "reserved flag bit set (header MAC is otherwise correct)", seed=SEED_A)
 add("bad-count-zero", raw_recipient_file(msg, count=0), None,
     "recipient count of zero", seed=SEED_A)
-add("bad-count-too-large", good[:6] + (1025).to_bytes(2, "big") + good[8:], None,
-    "recipient count above 1024", seed=SEED_A)
+
+
+def too_many_recipients():
+    """1025 stanzas, the first valid, with a correct header MAC."""
+    file_key = os.urandom(32)
+    body = (qle.MAGIC + bytes([qle.MODE_RECIPIENT, 0]) + (1025).to_bytes(2, "big")
+            + qle.make_stanza(PUB_A, file_key) + os.urandom(1024 * qle.STANZA_LEN))
+    mac, payload_key = qle.file_keys(file_key, None, body)
+    return body + mac + qle.seal_payload(payload_key, msg)
+
+
+add("bad-count-too-large", too_many_recipients(), None,
+    "1025 recipients; the first stanza and the header MAC are correct", seed=SEED_A)
 add("bad-ephemeral-key", flip(good, 8 + 20), None, "ephemeral P-384 key altered", seed=SEED_A)
-add("bad-point-not-uncompressed", raw_recipient_file(
-    msg, stanza_edit=lambda s: b"\x02" + s[1:]), None,
-    "ephemeral key does not start with 0x04", seed=SEED_A)
+
+
+def wrong_prefix_file():
+    """Ephemeral key with prefix 0x06 (the SEC 1 'hybrid' form). The wrap key is
+    bound to those exact bytes, so the file is consistent and only the
+    'must start with 0x04' rule rejects it."""
+    from cryptography.hazmat.primitives.asymmetric import ec
+    ec_pk, kem_pk = qle.parse_public(PUB_A)
+    file_key = os.urandom(32)
+    eph = ec.generate_private_key(ec.SECP384R1())
+    eph_pk = qle.ec_public_bytes(eph.public_key())
+    eph_pk = bytes([0x06 | (eph_pk[-1] & 1)]) + eph_pk[1:]
+    ss_kem, kem_ct = kem_pk.encapsulate()
+    wrap_key = qle.recipient_wrap_key(eph.exchange(ec.ECDH(), ec_pk), ss_kem, eph_pk, kem_ct, PUB_A)
+    body = (qle.MAGIC + bytes([qle.MODE_RECIPIENT, 0, 0, 1]) + eph_pk + kem_ct
+            + qle.wrap_file_key(wrap_key, file_key))
+    mac, payload_key = qle.file_keys(file_key, None, body)
+    return body + mac + qle.seal_payload(payload_key, msg)
+
+
+add("bad-point-not-uncompressed", wrong_prefix_file(), None,
+    "ephemeral key in SEC 1 hybrid form (prefix 0x06/0x07); otherwise fully consistent",
+    seed=SEED_A)
+
+
+def first_stanza_garbage():
+    file_key = os.urandom(32)
+    body = (qle.MAGIC + bytes([qle.MODE_RECIPIENT, 0, 0, 2]) + os.urandom(qle.STANZA_LEN)
+            + qle.make_stanza(PUB_A, file_key))
+    mac, payload_key = qle.file_keys(file_key, None, body)
+    return body + mac + qle.seal_payload(payload_key, msg)
+
+
+add("ok-first-stanza-invalid", first_stanza_garbage(), msg,
+    "two stanzas; the first is random bytes and must be skipped, not fatal", seed=SEED_A)
 add("bad-kem-ciphertext", flip(good, 8 + 97 + 500), None, "ML-KEM ciphertext altered", seed=SEED_A)
 add("bad-wrapped-key", flip(good, H - 20), None, "wrapped file key altered", seed=SEED_A)
 add("bad-header-mac", flip(good, H + 5), None, "header MAC altered", seed=SEED_A)
@@ -157,16 +202,84 @@ add("bad-missing-final-flag", raw_recipient_file(msg, payload_fn=missing_final_f
 psk_file = qle.encrypt(msg, recipients=[PUB_A], psk=PSK)
 add("bad-psk-missing", psk_file, None, "file needs a pre-shared key, none supplied", seed=SEED_A)
 add("bad-psk-wrong", psk_file, None, "wrong pre-shared key", seed=SEED_A, psk=bytes(32))
+add("bad-psk-zero-padded", psk_file, None,
+    "correct pre-shared key with one zero byte appended (33 bytes); wrong length",
+    seed=SEED_A, psk=PSK + b"\x00")
 add("bad-psk-unexpected", qle.encrypt(msg, recipients=[PUB_A]), None,
     "pre-shared key supplied but the file does not use one", seed=SEED_A, psk=PSK)
 pw_file = qle.encrypt(msg, password=PASSWORD, iterations=ITER)
 add("bad-password-wrong", pw_file, None, "wrong password", password=b"incorrect")
+add("bad-password-trailing-zero", pw_file, None,
+    "correct password with a zero byte appended; passwords may not contain zero bytes",
+    password=PASSWORD + b"\x00")
 add("bad-password-salt", flip(pw_file, 10), None, "salt altered", password=PASSWORD)
 add("bad-password-iterations-low", raw_password_file(msg, 1000), None,
     "iteration count below the minimum (file is otherwise correct)", password=PASSWORD)
 add("bad-password-iterations-high", pw_file[:22] + b"\xff\xff\xff\xff" + pw_file[26:], None,
     "iteration count above the maximum; must be rejected before running PBKDF2",
     password=PASSWORD)
+
+# ---- Public keys and text encodings ----------------------------------------------
+def pk(note, data, valid):
+    public_keys.append({"note": note, "public_key": data.hex(), "valid": valid})
+
+
+off_curve = bytearray(PUB_A)
+off_curve[60] ^= 1
+big_coeff = bytearray(PUB_A)
+big_coeff[97:99] = b"\xff\xff"  # first 12-bit coefficient = 4095 >= q
+pk("valid key", PUB_A, True)
+pk("one byte short", PUB_A[:-1], False)
+pk("one byte long", PUB_A + b"\x00", False)
+pk("P-384 point with prefix 0x02", b"\x02" + PUB_A[1:], False)
+pk("P-384 point not on the curve", bytes(off_curve), False)
+pk("P-384 point with all-zero coordinates", b"\x04" + bytes(96) + PUB_A[97:], False)
+pk("ML-KEM key with a coefficient not below q", bytes(big_coeff), False)
+
+good_text = qle.encode_public(PUB_A)
+sec_text = qle.encode_secret(SEED_A)
+last = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+
+def txt(note, text, valid):
+    key_texts.append({"note": note, "text": text, "valid": valid})
+
+
+# 32 bytes -> 43 characters; the last character carries 4 data bits + 2 unused bits.
+non_canonical = sec_text[:-1] + last[last.index(sec_text[-1]) | 1]
+txt("valid public key", good_text, True)
+txt("valid secret key", sec_text, True)
+txt("surrounding whitespace is allowed", "  " + good_text + "\n", True)
+txt("padding characters", sec_text + "=", False)
+txt("whitespace inside", good_text[:40] + " " + good_text[40:], False)
+txt("standard base64 alphabet (+ and /)", good_text.replace("-", "+").replace("_", "/"), False)
+txt("non-canonical trailing bits", non_canonical, non_canonical == sec_text)
+txt("wrong prefix", "QLE2PUB_" + good_text[8:], False)
+txt("secret key one byte short", qle.encode_secret(SEED_A)[:-2], False)
+assert any("-" in t["text"] or "_" in t["text"] for t in key_texts[:1])
+
+
+def text_ok(text):
+    try:
+        t = text.strip()
+        (qle.decode_public if t.startswith(qle.PUB_PREFIX) else qle.decode_secret)(t)
+        return True
+    except ValueError:
+        return False
+
+
+def pk_ok(data):
+    try:
+        qle.parse_public(data)
+        return True
+    except ValueError:
+        return False
+
+
+for item in public_keys:
+    assert pk_ok(bytes.fromhex(item["public_key"])) == item["valid"], item["note"]
+for item in key_texts:
+    assert text_ok(item["text"]) == item["valid"], item["note"]
 
 manifest = {
     "format": "QLE1",
@@ -176,7 +289,9 @@ manifest = {
         SEED_B.hex(): {"public_key": PUB_B.hex(), "public_key_text": qle.encode_public(PUB_B),
                        "secret_key_text": qle.encode_secret(SEED_B)},
     },
+    "public_keys": public_keys,
+    "key_texts": key_texts,
     "cases": cases,
 }
 (OUT / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
-print(f"wrote {len(cases)} vectors to {OUT}")
+print(f"wrote {len(cases)} files, {len(public_keys)} public keys, {len(key_texts)} key texts to {OUT}")

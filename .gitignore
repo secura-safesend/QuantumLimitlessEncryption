@@ -1,3 +1,6 @@
 target/
 __pycache__/
 *.pyc
+*.key
+/*.qle
+*.qle-tmp-*

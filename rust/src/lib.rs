@@ -18,6 +18,7 @@
 use std::io::{self, Read, Write};
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
+#[allow(deprecated)]
 #[cfg(not(all(feature = "fast-aes", not(target_arch = "wasm32"))))]
 use aes_gcm::aead::AeadInPlace;
 use aes_gcm::{Aes256Gcm, Nonce};
@@ -27,9 +28,8 @@ use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
 use ml_kem::kem::{Decapsulate, KeyExport};
 use ml_kem::{DecapsulationKey, EncapsulationKey, MlKem1024};
-use num_bigint::BigUint;
-use p384::elliptic_curve::sec1::ToEncodedPoint;
-use rand_core::OsRng;
+use p384::elliptic_curve::bigint::{NonZero, U448};
+use p384::elliptic_curve::sec1::ToSec1Point;
 use sha2::{Digest, Sha384, Sha512};
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, Zeroizing};
@@ -54,18 +54,23 @@ const WRAPPED: usize = 48;
 const STANZA: usize = EC_PK + KEM_CT + WRAPPED;
 const MAC_LEN: usize = 48;
 const SALT_LEN: usize = 16;
+/// Length of a pre-shared key in bytes.
+pub const PSK_LEN: usize = 32;
 /// Smallest PBKDF2 iteration count a file may use.
 pub const PBKDF2_MIN: u32 = 600_000;
 /// Iteration count used by default when encrypting.
 pub const PBKDF2_DEFAULT: u32 = 1_000_000;
 /// Largest PBKDF2 iteration count a reader will run.
 pub const PBKDF2_MAX: u32 = 10_000_000;
-const P384_N: &str = "ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973";
+/// The P-384 group order minus one, left-padded to 448 bits.
+const P384_N_MINUS_1: &str =
+    "0000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52972";
 const PUB_PREFIX: &str = "QLE1PUB_";
 const SEC_PREFIX: &str = "QLE1SEC_";
 
-/// Errors. Decryption has exactly one failure value so that callers cannot
-/// leak why it failed (SPEC section 8, rule R-06).
+/// Errors. Every way a file can fail to decrypt gives the one value
+/// `DecryptionFailed`, so callers cannot leak why (SPEC section 8, rule R-06).
+/// `Io` is reserved for failures of the reader or writer themselves.
 #[derive(Debug)]
 pub enum Error {
     /// The file could not be decrypted. No further detail is available by design.
@@ -98,7 +103,7 @@ impl From<io::Error> for Error {
 }
 
 fn random(buf: &mut [u8]) -> Result<(), Error> {
-    getrandom::getrandom(buf).map_err(|_| Error::Random)
+    getrandom::fill(buf).map_err(|_| Error::Random)
 }
 
 fn hkdf(ikm: &[u8], info: &[u8], out: &mut [u8]) {
@@ -133,18 +138,14 @@ impl SecretKey {
     pub fn from_seed(seed: &[u8; 32]) -> Self {
         let mut okm = Zeroizing::new([0u8; 120]);
         hkdf(seed, b"QLE1 keygen", &mut okm[..]);
-        let n = BigUint::parse_bytes(P384_N.as_bytes(), 16).expect("constant");
-        let d = BigUint::from_bytes_be(&okm[..56]) % (&n - 1u32) + 1u32;
-        let mut raw = d.to_bytes_be();
-        let mut d_bytes = Zeroizing::new([0u8; 48]);
-        d_bytes[48 - raw.len()..].copy_from_slice(&raw);
-        raw.zeroize();
-        let ec = p384::SecretKey::from_slice(&d_bytes[..]).expect("scalar is in range by construction");
+        let mut wide = Zeroizing::new([0u8; 56]);
+        wide.copy_from_slice(&okm[..56]);
+        let ec = scalar_from_wide(&wide);
         let mut kem_seed = [0u8; 64];
         kem_seed.copy_from_slice(&okm[56..]);
         let kem = DecapsulationKey::<MlKem1024>::from_seed(kem_seed.into());
         kem_seed.zeroize();
-        let mut bytes = ec.public_key().to_encoded_point(false).as_bytes().to_vec();
+        let mut bytes = ec.public_key().to_sec1_point(false).as_bytes().to_vec();
         bytes.extend_from_slice(&kem.encapsulation_key().to_bytes());
         SecretKey { seed: Zeroizing::new(*seed), ec, kem, public: PublicKey { bytes } }
     }
@@ -195,6 +196,16 @@ impl PublicKey {
         let raw = URL_SAFE_NO_PAD.decode(body).map_err(|_| Error::InvalidInput("bad public key encoding"))?;
         Self::from_bytes(&raw)
     }
+}
+
+/// SPEC section 3: d = (x mod (n - 1)) + 1 for a 56-byte value x, using a
+/// remainder that is constant-time in x. The result is always in [1, n - 1].
+fn scalar_from_wide(wide: &[u8; 56]) -> p384::SecretKey {
+    let modulus = NonZero::new(U448::from_be_hex(P384_N_MINUS_1)).expect("constant is non-zero");
+    let d = U448::from_be_slice(wide).rem(&modulus).wrapping_add(&U448::ONE);
+    let mut d_wide = Zeroizing::new([0u8; 56]);
+    d_wide.copy_from_slice(d.to_be_bytes().as_ref());
+    p384::SecretKey::from_slice(&d_wide[8..]).expect("scalar is in range by construction")
 }
 
 /// Only the 97-byte uncompressed encoding is accepted; the curve check is done
@@ -262,7 +273,7 @@ fn file_keys(file_key: &[u8; 32], psk: Option<&[u8]>, body: &[u8]) -> ([u8; MAC_
     let hk = Hkdf::<Sha384>::new(psk, file_key);
     let mut mac_key = Zeroizing::new([0u8; 48]);
     hk.expand(b"QLE1 header mac", &mut mac_key[..]).expect("valid HKDF length");
-    let mut m = <Hmac<Sha384> as Mac>::new_from_slice(&mac_key[..]).expect("any key length");
+    let mut m = <Hmac<Sha384> as hmac::KeyInit>::new_from_slice(&mac_key[..]).expect("any key length");
     m.update(body);
     let mac: [u8; MAC_LEN] = m.finalize().into_bytes().into();
     let mut info = b"QLE1 payload".to_vec();
@@ -279,8 +290,14 @@ fn chunk_nonce(index: u64, last: bool) -> [u8; 12] {
     nonce
 }
 
+/// 1 to 128 bytes and no zero byte: HMAC pads keys with zeros, so a trailing
+/// zero byte would give an equivalent password (rule R-27a).
+fn password_ok(password: &[u8]) -> bool {
+    !password.is_empty() && password.len() <= 128 && !password.contains(&0)
+}
+
 fn check_psk(psk: Option<&[u8]>) -> bool {
-    psk.is_none_or(|p| (32..=64).contains(&p.len()))
+    psk.is_none_or(|p| p.len() == PSK_LEN)
 }
 
 /// Read until `buf` is full or the input ends; returns the number of bytes read.
@@ -342,6 +359,9 @@ impl ChunkCipher {
     }
 }
 
+// The in-place API is deprecated upstream in favour of an in/out API; it is
+// kept here until the replacement is stable across the versions we support.
+#[allow(deprecated)]
 #[cfg(not(all(feature = "fast-aes", not(target_arch = "wasm32"))))]
 impl ChunkCipher {
     fn new(key: &[u8; 32]) -> Self {
@@ -364,8 +384,9 @@ impl ChunkCipher {
     /// `piece` is ciphertext followed by its tag; `out` is `piece.len() - TAG` bytes.
     fn open(&self, nonce: [u8; 12], piece: &[u8], out: &mut [u8]) -> bool {
         let (body, tag) = piece.split_at(piece.len() - TAG);
+        let Ok(tag) = <[u8; TAG]>::try_from(tag) else { return false };
         out.copy_from_slice(body);
-        self.key.decrypt_in_place_detached(&Nonce::from(nonce), b"", out, tag.into()).is_ok()
+        self.key.decrypt_in_place_detached(&Nonce::from(nonce), b"", out, &tag.into()).is_ok()
     }
 }
 
@@ -480,22 +501,29 @@ fn open_batch(cipher: &ChunkCipher, first: u64, last_batch: bool, input: &[u8], 
 pub enum Lock<'a> {
     /// One to 1024 public keys.
     Recipients(&'a [PublicKey]),
-    /// A password of 1 to 128 bytes, with a PBKDF2 iteration count.
+    /// A password of 1 to 128 bytes containing no zero byte, with a PBKDF2 iteration count.
     Password { password: &'a [u8], iterations: u32 },
 }
 
 fn make_stanza(recipient: &PublicKey, file_key: &[u8; 32]) -> Result<Vec<u8>, Error> {
     let ec_pk = parse_point(&recipient.bytes[..EC_PK]).ok_or(Error::InvalidInput("bad public key"))?;
     let kem_pk = parse_kem_key(&recipient.bytes[EC_PK..]).ok_or(Error::InvalidInput("bad public key"))?;
-    let eph = p384::ecdh::EphemeralSecret::random(&mut OsRng);
-    let eph_pk = eph.public_key().to_encoded_point(false);
-    let ss_ecdh = eph.diffie_hellman(&ec_pk);
+    // A fresh ephemeral key, from the same operating-system generator as every
+    // other secret (rule R-11).
+    let mut wide = Zeroizing::new([0u8; 56]);
+    random(&mut wide[..])?;
+    let eph = scalar_from_wide(&wide);
+    let eph_pk = eph.public_key().to_sec1_point(false);
+    let ss_ecdh = p384::ecdh::diffie_hellman(eph.to_nonzero_scalar(), ec_pk.as_affine());
     // FIPS 203 encapsulation with 32 fresh random bytes from the same
     // operating-system generator as every other secret (rule R-11).
     let mut m = Zeroizing::new([0u8; 32]);
     random(&mut m[..])?;
-    let (kem_ct, ss_kem) = kem_pk.encapsulate_deterministic(&(*m).into());
+    let mut m_array = (*m).into();
+    let (kem_ct, mut ss_kem) = kem_pk.encapsulate_deterministic(&m_array);
+    m_array.zeroize();
     let wrap_key = recipient_wrap_key(ss_ecdh.raw_secret_bytes(), &ss_kem, eph_pk.as_bytes(), &kem_ct, &recipient.bytes);
+    ss_kem.zeroize();
     let mut stanza = Vec::with_capacity(STANZA);
     stanza.extend_from_slice(eph_pk.as_bytes());
     stanza.extend_from_slice(&kem_ct);
@@ -505,11 +533,11 @@ fn make_stanza(recipient: &PublicKey, file_key: &[u8; 32]) -> Result<Vec<u8>, Er
 
 /// Encrypt everything from `input` to `output`.
 ///
-/// `psk` is an optional pre-shared key of 32 to 64 bytes that the reader must
+/// `psk` is an optional pre-shared key of exactly 32 bytes that the reader must
 /// also supply.
 pub fn encrypt(input: &mut impl Read, output: &mut impl Write, lock: &Lock, psk: Option<&[u8]>) -> Result<(), Error> {
     if !check_psk(psk) {
-        return Err(Error::InvalidInput("pre-shared key must be 32 to 64 bytes"));
+        return Err(Error::InvalidInput("pre-shared key must be exactly 32 bytes"));
     }
     let mut file_key = Zeroizing::new([0u8; 32]);
     random(&mut file_key[..])?;
@@ -527,8 +555,8 @@ pub fn encrypt(input: &mut impl Read, output: &mut impl Write, lock: &Lock, psk:
             }
         }
         Lock::Password { password, iterations } => {
-            if password.is_empty() || password.len() > 128 {
-                return Err(Error::InvalidInput("password must be 1 to 128 bytes"));
+            if !password_ok(password) {
+                return Err(Error::InvalidInput("password must be 1 to 128 bytes with no zero byte"));
             }
             if !(PBKDF2_MIN..=PBKDF2_MAX).contains(iterations) {
                 return Err(Error::InvalidInput("iteration count out of range"));
@@ -574,7 +602,9 @@ pub fn encrypt(input: &mut impl Read, output: &mut impl Write, lock: &Lock, psk:
 
 /// What a file is decrypted with.
 pub enum Unlock<'a> {
+    /// A recipient's secret key, for files encrypted to public keys.
     SecretKey(&'a SecretKey),
+    /// The password, for files encrypted with a password.
     Password(&'a [u8]),
 }
 
@@ -618,8 +648,9 @@ pub fn decrypt(input: &mut impl Read, output: &mut impl Write, unlock: &Unlock, 
                 let (kem_ct, wrapped) = rest.split_at(KEM_CT);
                 let Some(peer) = parse_point(eph_pk) else { continue };
                 let ss_ecdh = p384::ecdh::diffie_hellman(sk.ec.to_nonzero_scalar(), peer.as_affine());
-                let Ok(ss_kem) = sk.kem.decapsulate_slice(kem_ct) else { continue };
+                let Ok(mut ss_kem) = sk.kem.decapsulate_slice(kem_ct) else { continue };
                 let wrap_key = recipient_wrap_key(ss_ecdh.raw_secret_bytes(), &ss_kem, eph_pk, kem_ct, &sk.public.bytes);
+                ss_kem.zeroize();
                 if let Some(file_key) = unwrap(&wrap_key, wrapped) {
                     candidates.push(file_key);
                 }
@@ -631,7 +662,7 @@ pub fn decrypt(input: &mut impl Read, output: &mut impl Write, unlock: &Unlock, 
             body.extend_from_slice(&rest);
             let iterations = u32::from_be_bytes(rest[SALT_LEN..SALT_LEN + 4].try_into().expect("4 bytes"));
             // Checked before running PBKDF2 (rule R-26).
-            if !(PBKDF2_MIN..=PBKDF2_MAX).contains(&iterations) || password.is_empty() || password.len() > 128 {
+            if !(PBKDF2_MIN..=PBKDF2_MAX).contains(&iterations) || !password_ok(password) {
                 return Err(Error::DecryptionFailed);
             }
             let wrap_key = password_wrap_key(password, &rest[..SALT_LEN], iterations);

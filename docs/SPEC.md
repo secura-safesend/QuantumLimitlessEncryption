@@ -19,13 +19,28 @@ QLE encrypts a byte string (a file or message) either to one or more **recipient
 
 QLE v1 provides confidentiality and integrity. It does **not** authenticate the sender.
 
+### Prior art
+
+The overall shape (a random file key wrapped per recipient, a header MAC, and a payload
+of independently authenticated chunks with the chunk index and a final flag in the
+nonce) follows [age](https://age-encryption.org/v1) and the STREAM construction of
+Hoang, Reyhanitabar, Rogaway and Vizár. QLE differs in its algorithm set, its hybrid
+combiner, its optional pre-shared key and its binary header.
+
+### Standards status
+
+Every primitive in section 2 is a NIST standard. The way they are combined here is
+QLE's own and is **not** a NIST-approved scheme. In particular the fixed-nonce key wrap
+(5.3), the counter nonces (6) and the derivation of key pairs from a seed (3) have not
+been assessed against FIPS 140-3 requirements. QLE makes no compliance claim.
+
 ## 2. Algorithms and constants
 
 | Purpose | Algorithm | Reference |
 |---|---|---|
 | Post-quantum KEM | ML-KEM-1024 | FIPS 203 |
 | Classical key agreement | ECDH on P-384, shared secret = x-coordinate (48 bytes) | SP 800-56A |
-| Encryption | AES-256-GCM, 96-bit nonce, 128-bit tag | SP 800-38D |
+| Encryption | AES-256-GCM, 96-bit nonce, 128-bit tag | FIPS 197, SP 800-38D |
 | Key derivation | HKDF-SHA-384 | RFC 5869, SP 800-56C |
 | Header MAC | HMAC-SHA-384 | FIPS 198-1 |
 | Password stretching | PBKDF2-HMAC-SHA-512 | SP 800-132 |
@@ -40,10 +55,11 @@ There is exactly one algorithm set. Nothing is negotiated (R-22).
 | Maximum chunks | 2^32 |
 | Maximum recipients | 1024 |
 | PBKDF2 iterations | minimum 600,000; default 1,000,000; maximum 10,000,000 |
-| Password length | 1 to 128 bytes |
-| Pre-shared key length | 32 to 64 bytes |
+| Password | 1 to 128 bytes, none of them zero (`0x00`) |
+| Pre-shared key length | exactly 32 bytes |
+| Maximum plaintext | 2^48 bytes (2^32 chunks of 65536 bytes) |
 
-All integers are big-endian. `||` is concatenation. Labels are ASCII without a
+All integers, including the chunk index in section 6, are big-endian. `||` is concatenation. Labels are ASCII without a
 terminator. `HKDF(ikm, salt, info, L)` is HKDF-Extract then HKDF-Expand with SHA-384; an
 empty salt means 48 zero bytes, as in RFC 5869.
 
@@ -76,6 +92,11 @@ Text forms use base64url without padding (RFC 4648 section 5):
 QLE1PUB_<base64url(public_key)>
 QLE1SEC_<base64url(seed)>
 ```
+
+The encoding MUST be canonical: only the 64 base64url characters, no `=` padding, no
+whitespace or other characters inside, and zero in the unused trailing bits. Readers
+MUST reject anything else. Readers MAY strip ASCII whitespace before and after the
+whole string.
 
 Implementations MUST validate a public key before use: length, leading `0x04`, point on
 the curve and not the identity (R-02), and the FIPS 203 encapsulation-key check (R-08).
@@ -130,6 +151,10 @@ wrap_key  = HKDF(ikm = stretched, salt = empty, info = "QLE1 password wrap", L =
 `salt` is 16 fresh random bytes per file. The password is used as raw bytes; applications
 SHOULD normalise text passwords to Unicode NFC, UTF-8.
 
+A password MUST be 1 to 128 bytes and MUST NOT contain a zero byte; writers and readers
+MUST both enforce this. (HMAC pads short keys with zeros, so without this rule a
+password and the same password followed by zero bytes would be equivalent.)
+
 ### 5.3 Wrapping the file key
 
 ```
@@ -142,7 +167,7 @@ The zero nonce is safe because every wrap key is used exactly once.
 ### 5.4 Header MAC and payload key
 
 ```
-prk         = HKDF-Extract(salt = psk if present else empty, ikm = file_key)
+prk         = HKDF-Extract(salt = psk if present else empty, ikm = file_key)   # psk: exactly 32 bytes
 mac_key     = HKDF-Expand(prk, "QLE1 header mac", 48)
 header_mac  = HMAC-SHA-384(mac_key, header_body)
 payload_key = HKDF-Expand(prk, "QLE1 payload" || header_mac, 32)
@@ -186,14 +211,20 @@ fails; callers that need all-or-nothing behaviour MUST buffer (R-30).
 ## 8. Decryption
 
 1. Check magic, mode and flags. Check that a pre-shared key is supplied exactly when
-   the flag says one is required.
+   the flag says one is required, and that it is 32 bytes. A recipient-mode file
+   opened with a password, or a password-mode file opened with a secret key, fails.
 2. Recipient mode: for each stanza, validate `eph_public`, compute `wrap_key`, and try
-   to unwrap. Password mode: check `iterations`, compute `wrap_key`, try to unwrap.
+   to unwrap. A stanza that is invalid or does not unwrap MUST be skipped, not treated
+   as fatal: it may belong to another recipient. The file fails only if no stanza
+   yields a file key that passes step 3. Password mode: check `iterations`, compute `wrap_key`, try to unwrap.
 3. For each unwrapped candidate, compute `header_mac` and compare it with the stored
    value in constant time. No candidate matches: fail.
 4. Decrypt the payload under `payload_key`.
 
-Every failure MUST produce the same error, with no indication of the cause (R-06).
+Every way in which a file fails to decrypt MUST produce the same error, with no
+indication of the cause (R-06). Failures of the environment, such as being unable to
+read the input or write the output, are not decryption failures and MAY be reported
+distinctly.
 
 ## 9. Security properties and limits
 
@@ -207,6 +238,9 @@ Every failure MUST produce the same error, with no indication of the cause (R-06
 ## 10. Test vectors
 
 [`vectors/`](../vectors) holds valid files and files that MUST be rejected, described
-in `manifest.json`. A conforming implementation derives the listed public keys from the
-listed seeds, decrypts every valid file to the listed SHA-256, and rejects every invalid
-file. See [`VERIFY.md`](VERIFY.md).
+in `manifest.json`. A conforming implementation:
+
+- derives the listed public keys from the listed seeds (`keys`);
+- accepts or rejects each binary public key as marked (`public_keys`);
+- accepts or rejects each text key as marked (`key_texts`);
+- decrypts every valid file to the listed SHA-256 and rejects every invalid file (`cases`). See [`VERIFY.md`](VERIFY.md).

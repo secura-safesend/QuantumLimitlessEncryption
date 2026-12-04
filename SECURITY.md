@@ -13,5 +13,6 @@ lets two implementations disagree is a security bug.
 
 ## Scope
 
-In scope: `docs/SPEC.md`, the reference implementations under `reference/`, and the
-test vectors. Known and accepted limitations are listed in `docs/KNOWN-ISSUES.md`.
+In scope: the specification (`docs/SPEC.md`), the Rust library and tool (`rust/`), the
+Python reference (`reference/`), the WebAssembly bindings and website (`wasm/`,
+`site/`), and the test vectors. There is no bug bounty; credit is given in the changelog. Known and accepted limitations are listed in `docs/KNOWN-ISSUES.md`.

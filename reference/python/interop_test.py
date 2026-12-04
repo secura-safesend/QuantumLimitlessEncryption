@@ -16,9 +16,8 @@ PASSWORD = "interop password"
 checks = 0
 
 
-def run(*args, ok=True, **env):
-    r = subprocess.run([BIN, *map(str, args)], capture_output=True, text=True,
-                       env={**os.environ, **env})
+def run(*args, ok=True):
+    r = subprocess.run([BIN, *map(str, args)], capture_output=True, text=True)
     assert (r.returncode == 0) == ok, (args, r.stderr)
     return r.stdout.strip()
 
@@ -32,7 +31,7 @@ with tempfile.TemporaryDirectory() as d:
     py_seed = os.urandom(32)
     (d / "py.key").write_text(qle.encode_secret(py_seed) + "\n")
     assert run("pub", d / "py.key") == qle.encode_public(qle.public_key(py_seed))
-    psk = os.urandom(48)
+    psk = os.urandom(32)
     (d / "psk").write_bytes(psk)
 
     for n in (0, 1, 65535, 65536, 65537, 300_000):
@@ -58,15 +57,17 @@ with tempfile.TemporaryDirectory() as d:
     # Password mode, both directions.
     msg = b"password interop"
     (d / "pin").write_bytes(msg)
-    run("encrypt", "-p", "--iterations", qle.PBKDF2_MIN, d / "pin", d / "pw.qle", QLE_PASSWORD=PASSWORD)
+    (d / "pwfile").write_text(PASSWORD + "\n")
+    (d / "wrongpw").write_text("not the password\n")
+    run("encrypt", "--password-file", d / "pwfile", "--iterations", qle.PBKDF2_MIN, d / "pin", d / "pw.qle")
     assert qle.decrypt((d / "pw.qle").read_bytes(), password=PASSWORD.encode()) == msg
     (d / "pw2.qle").write_bytes(qle.encrypt(msg, password=PASSWORD.encode(), iterations=qle.PBKDF2_MIN))
-    run("decrypt", "-p", d / "pw2.qle", d / "pw2.out", QLE_PASSWORD=PASSWORD)
+    run("decrypt", "--password-file", d / "pwfile", d / "pw2.qle", d / "pw2.out")
     assert (d / "pw2.out").read_bytes() == msg
     checks += 2
 
     # A failed decryption must leave no output file behind.
-    run("decrypt", "-p", d / "pw2.qle", d / "bad.out", ok=False, QLE_PASSWORD="wrong")
+    run("decrypt", "--password-file", d / "wrongpw", d / "pw2.qle", d / "bad.out", ok=False)
     bad = bytearray((d / "r300000False.qle").read_bytes())
     bad[-1] ^= 1  # corrupt the last chunk only
     (d / "corrupt.qle").write_bytes(bad)
@@ -74,7 +75,14 @@ with tempfile.TemporaryDirectory() as d:
     assert not (d / "bad.out").exists()
     assert not [p for p in d.iterdir() if "qle-tmp" in p.name]
     # Refuses to overwrite.
-    run("decrypt", "-p", d / "pw2.qle", d / "pw2.out", ok=False, QLE_PASSWORD=PASSWORD)
-    checks += 3
+    run("decrypt", "--password-file", d / "pwfile", d / "pw2.qle", d / "pw2.out", ok=False)
+    assert (d / "pw2.out").read_bytes() == msg
+    # Refuses a short new password.
+    (d / "shortpw").write_text("short\n")
+    run("encrypt", "--password-file", d / "shortpw", d / "pin", d / "short.qle", ok=False)
+    assert not (d / "short.qle").exists()
+    # Output files are private to the owner.
+    assert (d / "pw2.out").stat().st_mode & 0o077 == 0
+    checks += 5
 
 print(f"interop: {checks} checks passed")

@@ -39,7 +39,7 @@ SALT_LEN = 16
 PBKDF2_MIN = 600_000
 PBKDF2_DEFAULT = 1_000_000
 PBKDF2_MAX = 10_000_000
-PSK_MIN, PSK_MAX = 32, 64
+PSK_LEN = 32
 PASSWORD_MAX = 128
 P384_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFC7634D81F4372DDF581A0DB248B0A77AECEC196ACCC52973
 PUB_PREFIX = "QLE1PUB_"
@@ -97,7 +97,14 @@ def _b64(data: bytes) -> str:
 
 
 def _unb64(text: str) -> bytes:
-    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+    """Strict: canonical unpadded base64url only (SPEC section 3)."""
+    try:
+        data = base64.b64decode(text + "=" * (-len(text) % 4), altchars=b"-_", validate=True)
+    except ValueError:
+        raise ValueError("bad base64url") from None
+    if "=" in text or _b64(data) != text:
+        raise ValueError("non-canonical base64url")
+    return data
 
 
 def encode_public(pub: bytes) -> str:
@@ -208,8 +215,13 @@ def open_payload(payload_key: bytes, payload: bytes) -> bytes:
 
 # ---- Encrypt (SPEC section 7) ----------------------------------------------
 def _check_psk(psk):
-    if psk is not None and not (PSK_MIN <= len(psk) <= PSK_MAX):
-        raise ValueError("pre-shared key must be 32 to 64 bytes")
+    if psk is not None and len(psk) != PSK_LEN:
+        raise ValueError("pre-shared key must be exactly 32 bytes")
+
+
+def password_ok(password: bytes) -> bool:
+    """1 to 128 bytes, no zero byte (rule R-27a)."""
+    return 1 <= len(password) <= PASSWORD_MAX and 0 not in password
 
 
 def make_stanza(recipient_pub: bytes, file_key: bytes) -> bytes:
@@ -235,8 +247,8 @@ def encrypt(plaintext: bytes, *, recipients=None, password: bytes | None = None,
         body = MAGIC + bytes([MODE_RECIPIENT, flags]) + len(recipients).to_bytes(2, "big")
         body += b"".join(make_stanza(r, file_key) for r in recipients)
     else:
-        if not (1 <= len(password) <= PASSWORD_MAX):
-            raise ValueError("password must be 1 to 128 bytes")
+        if not password_ok(password):
+            raise ValueError("password must be 1 to 128 bytes with no zero byte")
         if not (PBKDF2_MIN <= iterations <= PBKDF2_MAX):
             raise ValueError("iteration count out of range")
         salt = os.urandom(SALT_LEN)
@@ -278,7 +290,7 @@ def _recover_file_key(data, mode, seed, password):
         body_len = 6 + SALT_LEN + 4 + WRAPPED_LEN
         if password is None or len(data) < body_len + MAC_LEN:
             raise QLEError()
-        if not (1 <= len(password) <= PASSWORD_MAX):
+        if not password_ok(password):
             raise QLEError()
         salt = data[6:22]
         iterations = int.from_bytes(data[22:26], "big")
@@ -302,7 +314,7 @@ def decrypt(data: bytes, *, seed: bytes | None = None, password: bytes | None = 
             raise QLEError()
         if bool(flags & FLAG_PSK) != (psk is not None):
             raise QLEError()
-        if psk is not None and not (PSK_MIN <= len(psk) <= PSK_MAX):
+        if psk is not None and len(psk) != PSK_LEN:
             raise QLEError()
         candidates, body_len = _recover_file_key(data, mode, seed, password)
         body = data[:body_len]
@@ -325,6 +337,13 @@ USAGE = """usage:
 """
 
 
+def _write_new(path, data):
+    """Create the file privately; never overwrite an existing one."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+
+
 def main(argv):
     if len(argv) == 3 and argv[1] == "keygen":
         seed = os.urandom(32)
@@ -336,14 +355,14 @@ def main(argv):
         print(encode_public(public_key(decode_secret(open(argv[2]).read()))))
     elif len(argv) == 5 and argv[1] == "encrypt":
         data = open(argv[3], "rb").read()
-        open(argv[4], "wb").write(encrypt(data, recipients=[decode_public(argv[2])]))
+        _write_new(argv[4], encrypt(data, recipients=[decode_public(argv[2])]))
     elif len(argv) == 5 and argv[1] == "decrypt":
         seed = decode_secret(open(argv[2]).read())
         try:
             plain = decrypt(open(argv[3], "rb").read(), seed=seed)
         except QLEError:
             sys.exit("decryption failed")
-        open(argv[4], "wb").write(plain)
+        _write_new(argv[4], plain)
     else:
         sys.exit(USAGE)
 

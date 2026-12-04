@@ -2,6 +2,7 @@
   --bg: #0b1120;
   --panel: #131c31;
   --line: #24304d;
+  --control: #6b7a99;
   --text: #e2e8f0;
   --muted: #94a3b8;
   --accent: #5eead4;
@@ -11,6 +12,24 @@
   --good: #86efac;
   color-scheme: dark;
 }
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f8fafc;
+    --panel: #ffffff;
+    --line: #d5dbe5;
+    --control: #64748b;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #0f766e;
+    --accent-ink: #ffffff;
+    --warn: #b45309;
+    --bad: #b91c1c;
+    --good: #15803d;
+    color-scheme: light;
+  }
+}
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: 12px; top: 12px; background: var(--panel); padding: 8px 12px; border-radius: 6px; z-index: 10; }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
 body {
@@ -50,7 +69,7 @@ section { padding: 56px 0; border-bottom: 1px solid var(--line); }
 .button {
   display: inline-block;
   padding: 10px 18px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control);
   border-radius: 8px;
   background: var(--panel);
   color: var(--text);
@@ -66,15 +85,15 @@ section { padding: 56px 0; border-bottom: 1px solid var(--line); }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin: 20px 0; }
 .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
 .tabs button {
-  padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line);
+  padding: 8px 16px; border-radius: 999px; border: 1px solid var(--control);
   background: transparent; color: var(--muted); font: inherit; cursor: pointer;
 }
-.tabs button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+.tabs button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
 label { display: block; margin: 14px 0 6px; color: var(--muted); font-size: 0.92rem; }
 input[type="text"], input[type="password"], textarea {
   width: 100%;
   padding: 10px 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control);
   border-radius: 8px;
   background: var(--bg);
   color: var(--text);

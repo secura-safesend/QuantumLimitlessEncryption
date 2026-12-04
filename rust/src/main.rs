@@ -4,6 +4,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Mutex;
 
 use qle::{Error, Lock, PublicKey, SecretKey, Unlock};
 use zeroize::Zeroizing;
@@ -26,15 +27,21 @@ decrypt options:
   -k, --key KEYFILE                        decrypt with this secret key file
   -p, --password                           decrypt with a password instead
 common options:
-      --psk-file FILE                      mix in a pre-shared key (32 to 64 raw bytes)
+      --psk-file FILE                      mix in a pre-shared key (exactly 32 raw bytes)
+      --password-file FILE                 read the password from the first line of FILE
+                                           instead of prompting (implies --password)
+  -h, --help                               show this help
+  -V, --version                            show the version
 
-The password is read from the QLE_PASSWORD environment variable if set,
-otherwise typed at a prompt. OUTPUT must not already exist.
+New passwords must be at least 12 characters. OUTPUT must not already exist.
 ";
+
+const MIN_NEW_PASSWORD_CHARS: usize = 12;
 
 type Res<T> = Result<T, String>;
 
 fn main() -> ExitCode {
+    install_cleanup_handler();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match run(&args) {
         Ok(()) => ExitCode::SUCCESS,
@@ -52,9 +59,17 @@ fn run(args: &[String]) -> Res<()> {
             println!("{}", read_secret(&args[1])?.public_key().to_text());
             Ok(())
         }
+        Some("-h" | "--help" | "help") => {
+            print!("{USAGE}");
+            Ok(())
+        }
+        Some("-V" | "--version") => {
+            println!("qle {} (format QLE1)", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
         Some("encrypt") => encrypt(&args[1..]),
         Some("decrypt") => decrypt(&args[1..]),
-        _ => Err(format!("bad arguments\n\n{USAGE}")),
+        _ => Err("bad arguments; run `qle --help` for usage".into()),
     }
 }
 
@@ -82,18 +97,31 @@ fn read_secret(path: &str) -> Res<SecretKey> {
     SecretKey::from_text(&content).map_err(text)
 }
 
-fn read_password(confirm: bool) -> Res<Zeroizing<String>> {
-    if let Ok(p) = std::env::var("QLE_PASSWORD") {
-        return Ok(Zeroizing::new(p));
-    }
-    let first = Zeroizing::new(rpassword::prompt_password("Password: ").map_err(|e| e.to_string())?);
-    if confirm {
-        let second = Zeroizing::new(rpassword::prompt_password("Repeat password: ").map_err(|e| e.to_string())?);
-        if *first != *second {
-            return Err("passwords do not match".into());
+/// Passwords are normalised to Unicode NFC so the same typed text always gives
+/// the same bytes (SPEC section 5.2).
+fn normalise(text: &str) -> Zeroizing<String> {
+    use unicode_normalization::UnicodeNormalization;
+    Zeroizing::new(text.nfc().collect())
+}
+
+fn read_password(file: Option<&str>, new: bool) -> Res<Zeroizing<String>> {
+    let password = if let Some(path) = file {
+        let content = Zeroizing::new(fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?);
+        normalise(content.lines().next().unwrap_or(""))
+    } else {
+        let first = Zeroizing::new(rpassword::prompt_password("Password: ").map_err(|e| e.to_string())?);
+        if new {
+            let second = Zeroizing::new(rpassword::prompt_password("Repeat password: ").map_err(|e| e.to_string())?);
+            if *first != *second {
+                return Err("passwords do not match".into());
+            }
         }
+        normalise(&first)
+    };
+    if new && password.chars().count() < MIN_NEW_PASSWORD_CHARS {
+        return Err(format!("password must be at least {MIN_NEW_PASSWORD_CHARS} characters"));
     }
-    Ok(first)
+    Ok(password)
 }
 
 #[derive(Default)]
@@ -101,6 +129,7 @@ struct Options {
     recipients: Vec<PublicKey>,
     key: Option<String>,
     password: bool,
+    password_file: Option<String>,
     iterations: Option<u32>,
     psk: Option<Zeroizing<Vec<u8>>>,
     paths: Vec<String>,
@@ -124,6 +153,10 @@ fn parse(args: &[String]) -> Res<Options> {
             }
             "-k" | "--key" => o.key = Some(value()?),
             "-p" | "--password" => o.password = true,
+            "--password-file" => {
+                o.password_file = Some(value()?);
+                o.password = true;
+            }
             "--iterations" => o.iterations = Some(value()?.parse().map_err(|_| "bad iteration count")?),
             "--psk-file" => {
                 let path = value()?;
@@ -139,28 +172,61 @@ fn parse(args: &[String]) -> Res<Options> {
     Ok(o)
 }
 
-/// Write through a temporary file in the same directory and rename it into
-/// place only on success, so a failed run never leaves partial output (R-30).
+/// The temporary file currently being written, removed if the process is
+/// interrupted.
+static TEMP_FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+fn set_temp(path: Option<PathBuf>) {
+    if let Ok(mut slot) = TEMP_FILE.lock() {
+        *slot = path;
+    }
+}
+
+fn install_cleanup_handler() {
+    // Best effort: if the handler cannot be installed the tool still works.
+    let _ = ctrlc::set_handler(|| {
+        if let Ok(slot) = TEMP_FILE.lock() {
+            if let Some(path) = slot.as_ref() {
+                let _ = fs::remove_file(path);
+            }
+        }
+        std::process::exit(130);
+    });
+}
+
+/// Write through a private temporary file in the same directory and move it
+/// into place only on success, so a failed or interrupted run leaves no partial
+/// output (R-30). The temporary file is readable by the owner only, has an
+/// unpredictable name, and is never moved over an existing file.
 fn with_output(output: &str, work: impl FnOnce(&mut BufWriter<File>) -> Result<(), Error>) -> Res<()> {
     let target = Path::new(output);
-    if target.exists() {
+    if target.symlink_metadata().is_ok() {
         return Err(format!("{output}: already exists"));
     }
+    let mut suffix = [0u8; 8];
+    getrandom::fill(&mut suffix).map_err(|_| "random number generator failed".to_string())?;
     let mut name = target.file_name().ok_or("bad output path")?.to_os_string();
-    name.push(format!(".qle-tmp-{}", std::process::id()));
+    name.push(format!(".qle-tmp-{}", suffix.iter().map(|b| format!("{b:02x}")).collect::<String>()));
     let tmp: PathBuf = target.with_file_name(name);
-    let file = OpenOptions::new().write(true).create_new(true).open(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options.open(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    set_temp(Some(tmp.clone()));
     let mut writer = BufWriter::new(file);
     let result = work(&mut writer)
         .and_then(|()| writer.into_inner().map_err(|e| Error::Io(e.into_error())))
-        .and_then(|file| file.sync_all().map_err(Error::Io));
-    match result {
-        Ok(()) => fs::rename(&tmp, target).map_err(|e| format!("{output}: {e}")),
-        Err(e) => {
-            let _ = fs::remove_file(&tmp);
-            Err(text(e))
-        }
-    }
+        .and_then(|file| file.sync_all().map_err(Error::Io))
+        .map_err(text)
+        // hard_link fails if the target exists, so nothing is ever overwritten.
+        .and_then(|()| fs::hard_link(&tmp, target).map_err(|e| format!("{output}: {e}")));
+    let _ = fs::remove_file(&tmp);
+    set_temp(None);
+    result
 }
 
 fn open_input(path: &str) -> Res<BufReader<File>> {
@@ -179,7 +245,7 @@ fn encrypt(args: &[String]) -> Res<()> {
     let psk = o.psk.as_ref().map(|p| p.as_slice());
     let password;
     let lock = if o.password {
-        password = read_password(true)?;
+        password = read_password(o.password_file.as_deref(), true)?;
         Lock::Password { password: password.as_bytes(), iterations: o.iterations.unwrap_or(qle::PBKDF2_DEFAULT) }
     } else {
         Lock::Recipients(&o.recipients)
@@ -202,7 +268,7 @@ fn decrypt(args: &[String]) -> Res<()> {
         secret = read_secret(path)?;
         Unlock::SecretKey(&secret)
     } else {
-        password = read_password(false)?;
+        password = read_password(o.password_file.as_deref(), false)?;
         Unlock::Password(password.as_bytes())
     };
     with_output(&o.paths[1], |out| qle::decrypt(&mut input, out, &unlock, psk))
