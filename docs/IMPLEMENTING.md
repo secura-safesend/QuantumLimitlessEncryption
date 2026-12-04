@@ -1,7 +1,8 @@
 # Implementing QLE in your own system
 
 QLE needs only standard building blocks, so you can implement it in any language
-with a modern cryptographic library. The Python reference is about 300 lines.
+with a modern cryptographic library. The Python reference is about 300 lines; the Rust
+library in `rust/src/lib.rs` shows a streaming implementation.
 
 ## What your library must provide
 
@@ -26,7 +27,8 @@ For government use, call a FIPS 140-3 validated module instead of a general libr
 3. **Reject bad input.** Check: every `bad-*` vector fails. Each one targets a specific
    mistake; the `note` field in the manifest says which.
 4. **Encrypt** — [SPEC section 7](SPEC.md#7-encryption). Check: the Python reference
-   decrypts your output, and you decrypt its output.
+   decrypts your output, and you decrypt its output. `reference/python/interop_test.py`
+   shows how this is automated for the Rust tool.
 
 ## Checklist before you ship
 

@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Cross-check the Rust `qle` tool against the Python reference, both ways.
+
+usage: interop_test.py PATH_TO_QLE_BINARY
+"""
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+import qle
+
+BIN = sys.argv[1]
+PASSWORD = "interop password"
+checks = 0
+
+
+def run(*args, ok=True, **env):
+    r = subprocess.run([BIN, *map(str, args)], capture_output=True, text=True,
+                       env={**os.environ, **env})
+    assert (r.returncode == 0) == ok, (args, r.stderr)
+    return r.stdout.strip()
+
+
+with tempfile.TemporaryDirectory() as d:
+    d = pathlib.Path(d)
+    # Keys made by Rust must be read identically by Python, and the reverse.
+    rust_pub = run("keygen", d / "rust.key")
+    rust_seed = qle.decode_secret((d / "rust.key").read_text())
+    assert qle.encode_public(qle.public_key(rust_seed)) == rust_pub
+    py_seed = os.urandom(32)
+    (d / "py.key").write_text(qle.encode_secret(py_seed) + "\n")
+    assert run("pub", d / "py.key") == qle.encode_public(qle.public_key(py_seed))
+    psk = os.urandom(48)
+    (d / "psk").write_bytes(psk)
+
+    for n in (0, 1, 65535, 65536, 65537, 300_000):
+        msg = os.urandom(n)
+        (d / "in").write_bytes(msg)
+        for use_psk in (False, True):
+            extra = ["--psk-file", d / "psk"] if use_psk else []
+            kw = {"psk": psk} if use_psk else {}
+            # Rust encrypts, Python decrypts (to two recipients).
+            out = d / f"r{n}{use_psk}.qle"
+            run("encrypt", "-r", rust_pub, "-r", qle.encode_public(qle.public_key(py_seed)),
+                *extra, d / "in", out)
+            assert qle.decrypt(out.read_bytes(), seed=py_seed, **kw) == msg
+            assert qle.decrypt(out.read_bytes(), seed=rust_seed, **kw) == msg
+            # Python encrypts, Rust decrypts.
+            src = d / f"p{n}{use_psk}.qle"
+            src.write_bytes(qle.encrypt(msg, recipients=[qle.public_key(rust_seed)], **kw))
+            plain = d / f"p{n}{use_psk}.out"
+            run("decrypt", "-k", d / "rust.key", *extra, src, plain)
+            assert plain.read_bytes() == msg
+            checks += 3
+
+    # Password mode, both directions.
+    msg = b"password interop"
+    (d / "pin").write_bytes(msg)
+    run("encrypt", "-p", "--iterations", qle.PBKDF2_MIN, d / "pin", d / "pw.qle", QLE_PASSWORD=PASSWORD)
+    assert qle.decrypt((d / "pw.qle").read_bytes(), password=PASSWORD.encode()) == msg
+    (d / "pw2.qle").write_bytes(qle.encrypt(msg, password=PASSWORD.encode(), iterations=qle.PBKDF2_MIN))
+    run("decrypt", "-p", d / "pw2.qle", d / "pw2.out", QLE_PASSWORD=PASSWORD)
+    assert (d / "pw2.out").read_bytes() == msg
+    checks += 2
+
+    # A failed decryption must leave no output file behind.
+    run("decrypt", "-p", d / "pw2.qle", d / "bad.out", ok=False, QLE_PASSWORD="wrong")
+    bad = bytearray((d / "r300000False.qle").read_bytes())
+    bad[-1] ^= 1  # corrupt the last chunk only
+    (d / "corrupt.qle").write_bytes(bad)
+    run("decrypt", "-k", d / "rust.key", d / "corrupt.qle", d / "bad.out", ok=False)
+    assert not (d / "bad.out").exists()
+    assert not [p for p in d.iterdir() if "qle-tmp" in p.name]
+    # Refuses to overwrite.
+    run("decrypt", "-p", d / "pw2.qle", d / "pw2.out", ok=False, QLE_PASSWORD=PASSWORD)
+    checks += 3
+
+print(f"interop: {checks} checks passed")

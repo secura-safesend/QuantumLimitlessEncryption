@@ -24,7 +24,8 @@ FIPS validated and **not** endorsed by the NSA or any government body.
 
 ## Verify it yourself
 
-Two implementations that share no cryptographic code must agree on all 39 test vectors:
+Two implementations that share no cryptographic code must agree on all 39 test vectors,
+and each must read what the other writes:
 
 ```bash
 pip install -r reference/python/requirements.txt
@@ -35,19 +36,34 @@ python3 reference/python/verify_vectors.py
 ```
 
 ```bash
-cargo run --release --locked --manifest-path reference/rust/Cargo.toml -- vectors
+cargo test --release --locked --manifest-path rust/Cargo.toml
 ```
 
 More in [`docs/VERIFY.md`](docs/VERIFY.md), including what cannot be verified yet.
 
 ## Try it
 
+Build the command-line tool (needs Rust):
+
 ```bash
-python3 reference/python/qle.py keygen my.key
+cargo build --release --locked --manifest-path rust/Cargo.toml
 ```
 
-This writes a secret key to `my.key` and prints the matching public key. See
-`python3 reference/python/qle.py` for the encrypt and decrypt commands.
+```bash
+rust/target/release/qle keygen my.key
+```
+
+This writes a secret key to `my.key` and prints the matching public key. Then:
+
+```bash
+rust/target/release/qle encrypt -r "$(rust/target/release/qle pub my.key)" README.md readme.qle
+```
+
+```bash
+rust/target/release/qle decrypt -k my.key readme.qle readme.copy
+```
+
+Use `-p` for a password instead of keys. Run `rust/target/release/qle` alone for all options.
 
 ## Documents
 
@@ -63,8 +79,8 @@ This writes a secret key to `my.key` and prints the matching public key. See
 
 ```
 docs/               specification and guides
-reference/python/   readable reference implementation (encrypt and decrypt)
-reference/rust/     independent verifier (key derivation and decrypt)
+reference/python/   readable reference implementation, vector and interop tests
+rust/               Rust library and `qle` command-line tool (streaming, any file size)
 vectors/            test files: 9 valid, 28 that must be rejected, plus manifest.json
 ```
 
@@ -77,6 +93,6 @@ vectors/            test files: 9 valid, 28 that must be rejected, plus manifest
 
 ## Roadmap
 
-Production Rust library and CLI, WebAssembly and npm package, sender signatures
+Parallel chunk processing and a faster AES backend, WebAssembly and npm package, sender signatures
 (ML-DSA-87), fuzzing and constant-time checks in CI, an external audit, and a demo
 website with a public decryption challenge.

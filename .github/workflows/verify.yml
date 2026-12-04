@@ -20,7 +20,7 @@ jobs:
           python-version: "3.13"
       - run: pip install -r reference/python/requirements.txt
       - run: python3 reference/python/verify_vectors.py
-  rust-independent:
+  rust-and-interop:
     runs-on: ubuntu-latest
     steps:
       # actions/checkout cannot fetch from a SHA-256 object-format repository,
@@ -30,4 +30,10 @@ jobs:
           git clone --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" .
           git fetch --depth 1 origin "${{ github.ref }}"
           git checkout --detach FETCH_HEAD
-      - run: cargo run --release --locked --manifest-path reference/rust/Cargo.toml -- vectors
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r reference/python/requirements.txt
+      - run: cargo test --release --locked --manifest-path rust/Cargo.toml
+      - run: cargo build --release --locked --manifest-path rust/Cargo.toml
+      - run: python3 reference/python/interop_test.py rust/target/release/qle

@@ -1,0 +1,37 @@
+[package]
+name = "qle"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "QLE (Quantum Limitless Encryption) v1: post-quantum file encryption. Experimental, unaudited."
+
+[lib]
+name = "qle"
+path = "src/lib.rs"
+
+[[bin]]
+name = "qle"
+path = "src/main.rs"
+
+[dependencies]
+ml-kem = { version = "0.3", features = ["getrandom"] }
+p384 = { version = "0.13", features = ["ecdh"] }
+aes-gcm = "0.10"
+hkdf = "0.12"
+hmac = "0.12"
+sha2 = "0.10"
+pbkdf2 = "0.12"
+subtle = "2"
+zeroize = "1"
+getrandom = "0.2"
+rand_core = { version = "0.6", features = ["getrandom"] }
+num-bigint = "0.4"
+base64 = "0.22"
+rpassword = "7"
+
+[dev-dependencies]
+serde_json = "1"
+hex = "0.4"
+
+[profile.release]
+overflow-checks = true
