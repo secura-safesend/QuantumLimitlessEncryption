@@ -19,6 +19,8 @@ const call = (op, args) =>
   });
 
 const $ = (id) => document.getElementById(id);
+// Around key text the format allows only space, tab and line ends (SPEC section 3).
+const keyText = (text) => text.replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, "");
 const status = (id, text, kind = "") => {
   $(id).textContent = (kind === "good" ? "✓ " : "") + text;
   $(id).className = "status " + kind;
@@ -101,11 +103,11 @@ $("encrypt").addEventListener("click", () =>
     const { data, name } = await plaintextInput();
     const started = performance.now();
     if (mode === "key") {
-      const publicKey = $("public-key").value.trim();
+      const publicKey = keyText($("public-key").value);
       if (!publicKey) throw new Error("Generate a key pair or paste a public key first.");
       let signer = null;
       if ($("sign").checked) {
-        signer = $("secret-key").value.trim();
+        signer = keyText($("secret-key").value);
         if (!signer) throw new Error("Signing needs your secret key. Generate a key pair or paste one, or untick the box.");
       }
       sealed = await call("encryptRecipient", { data, publicKey, signer });
@@ -113,6 +115,8 @@ $("encrypt").addEventListener("click", () =>
     } else {
       const password = $("password").value.normalize("NFC");
       if (!password) throw new Error("Enter a password first.");
+      // The same floor as the command-line tool. The format itself sets none.
+      if ([...password].length < 12) throw new Error("Use a password of at least 12 characters.");
       sealed = await call("encryptPassword", { data, password });
     }
     const ms = performance.now() - started;
@@ -166,7 +170,7 @@ $("decrypt").addEventListener("click", () =>
     let result;
     let mine = null;
     if (mode === "key") {
-      const secret = $("secret-key").value.trim();
+      const secret = keyText($("secret-key").value);
       if (!secret) throw new Error("A secret key is needed to decrypt.");
       result = await call("decryptSecret", { data, secret });
       mine = await call("signingFingerprint", { secret });
@@ -210,9 +214,10 @@ const day = (iso) => new Date(iso).toLocaleDateString(undefined, { year: "numeri
 function showSolves(state) {
   const solved = Object.keys(PART_NAMES).filter((key) => state.solved[key]);
   const list = solved.map((key) => `${PART_NAMES[key]} on ${day(state.solved[key].solved_at)}`).join("; ");
-  $("solve-record").textContent =
-    (solved.length ? `First solved: ${list}.` : "Nobody has solved a level yet.") +
-    (state.closed ? " The challenge is closed: new solves are no longer recorded." : "");
+  let note = "";
+  if (state.closed) note = " The challenge is closed: new solves are no longer recorded.";
+  else if (!state.recording) note = " This copy of the site shows the record but does not add to it.";
+  $("solve-record").textContent = (solved.length ? `First solved: ${list}.` : "Nobody has solved a level yet.") + note;
   if (state.broken) {
     $("broken-date").textContent = day(state.broken_at) + " (UTC)";
     $("broken-parts").textContent = solved.filter((key) => key.startsWith("level3")).map((key) => PART_NAMES[key]).join(" and ");
@@ -225,7 +230,10 @@ async function challengeRecord(flag) {
   const response = await fetch("/api/challenge", flag
     ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ flag }) }
     : undefined);
-  if (!response.ok) throw new Error("record unavailable");
+  if (!response.ok) {
+    // A refusal will not change on a second try; a server fault might.
+    throw Object.assign(new Error("record unavailable"), { final: response.status < 500 });
+  }
   const state = await response.json();
   if (typeof state.solved !== "object" || state.solved === null) throw new Error("record unavailable");
   return state;
@@ -249,14 +257,14 @@ manifest
   });
 
 async function recordSolve(flag) {
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 1; ; attempt++) {
     try {
       return await challengeRecord(flag);
-    } catch {
-      await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+    } catch (error) {
+      if (error.final || attempt === 3) return null;
+      await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
     }
   }
-  return null;
 }
 
 $("check-flag").addEventListener("click", () =>
@@ -286,9 +294,13 @@ $("check-flag").addEventListener("click", () =>
       return;
     }
     showSolves(state);
+    const earlier = state.solved[state.part];
     if (state.recorded) {
+      // Only the request that put the solve on record is told this.
       const extra = found.level === 3 ? " You have broken QLE itself, and this site now says so publicly." : " The solve is on the public record.";
       status("flag-status", correct + extra + report, "good");
+    } else if (earlier) {
+      status("flag-status", `${correct} It was first solved on ${day(earlier.solved_at)}, and the record keeps the first solve.`, "good");
     } else {
       const why = state.closed ? "the challenge is closed" : "this copy of the site does not keep the record";
       status("flag-status", `${correct} It was not recorded, because ${why}.${report}`, "good");

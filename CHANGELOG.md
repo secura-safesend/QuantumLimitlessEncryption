@@ -33,10 +33,38 @@ Once the format is declared stable, any incompatible change will use a new magic
 - Python reference implementation and test-vector generator.
 - Rust library and `qle` command-line tool with streaming, multi-threaded chunk
   processing and an optional AWS-LC backend for bulk AES-GCM.
-- WebAssembly bindings and demo website. The site records solved challenge levels on
-  the server and automatically announces a level 3 solve to every visitor.
+- WebAssembly bindings and demo website. The site is built to record solved challenge
+  levels on the server and to announce a level 3 solve to every visitor automatically;
+  this has been tested locally but not yet on a live deployment.
 - `qle encrypt --sign`, `qle decrypt --from` and `qle sigpub`; `encrypt_signed` and
   `decrypt_verified` in the Rust library; `signer=` and `decrypt_verified` in Python.
+
+### Fixed after a pre-release audit
+
+The reviews named in this file were AI-assisted reviews arranged by the authors. None
+was an independent expert review.
+
+- `qle decrypt` hung when its input was a named pipe, and could not try a second form
+  of a password on input that can only be read once. The input is now read once.
+- The challenge record: a mistyped `closed` value left recording switched on; older
+  deploys could still write after the challenge was closed; a visitor checking an
+  already-recorded flag was told they had just broken QLE. Only the site's published
+  production deploy now writes, and every reply says whether it is recording.
+- The challenge was regenerated with 256-bit flags. The earlier flags had 96 random
+  bits, so the "QLE was broken" notice could in principle be triggered by searching for
+  a flag instead of breaking the encryption.
+- The website claimed that any change to a file makes decryption fail, without saying
+  that this holds only against people who cannot decrypt it, and told readers to build
+  the tool "for real use". Both are corrected.
+- The website's WebAssembly file is now built reproducibly, and CI checks that the
+  committed file is exactly what the source builds.
+- Vector `bad-psk-wrong` used an all-zero key, so since the all-zero rule it no longer
+  tested a wrong key. It now uses the right key with one bit flipped.
+- The recipients file and the website still removed any Unicode whitespace around keys.
+- The unit test for the 2^32 chunk limit could not fail on the reading side.
+- Clearer messages for a lone `-`, a key file given to `-r`, a missing output
+  directory and a password prompt without a terminal. The browser demo now requires a
+  password of 12 characters, like the tool.
 
 ### Fixed after a second review, fuzzing and NIST vectors
 - Documentation claimed that header integrity and signature stripping were prevented

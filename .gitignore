@@ -5,3 +5,6 @@ __pycache__/
 /*.qle
 *.qle-tmp-*
 node_modules/
+.netlify/
+.env
+*secrets*.txt

@@ -1,8 +1,9 @@
 # QLE — Quantum Limitless Encryption
 
 > **Status: draft specification with two implementations. Experimental and unaudited.
-> Do not use to protect real data yet.** Much of this project was written with AI
-> assistance under human direction, and no independent expert has reviewed it.
+> Do not use to protect real data yet.** Almost all of the code, specification and
+> tests were written by an AI assistant under human direction, and the reviews recorded
+> in the changelog were done the same way. No independent expert has reviewed any of it.
 
 QLE is an open, post-quantum encryption format for files and messages. It encrypts to
 public keys or to a password, and the sender can sign. It uses **only NIST-standardised algorithms**; the way it
@@ -10,6 +11,12 @@ combines them is its own design, set out in a public specification that anyone c
 implement and check.
 
 It does not invent new ciphers, and it has no algorithm choices to get wrong.
+
+About the name: "Quantum Limitless" is a project name, not a technical claim. QLE runs
+on ordinary computers and uses conventional cryptography chosen to resist attack by
+quantum computers. Like every encryption system it has limits, and the specification
+states them: about 192-bit classical security, files up to 256 TiB, at most 1024
+recipients.
 
 | Layer | Choice | Standard |
 |---|---|---|
@@ -34,13 +41,14 @@ structure follows age's.
 
 QLE exists to explore a different set of choices in the open:
 
-- the highest standard parameter sets throughout (ML-KEM-1024, P-384, AES-256, SHA-384),
-  where age uses ML-KEM-768, X25519 and ChaCha20-Poly1305;
-- an optional pre-shared key that keeps a file safe even if both public-key algorithms fail;
-- a fixed-size binary header with no parsing options;
+- larger parameter sets (ML-KEM-1024, P-384, AES-256, SHA-384), where age uses
+  ML-KEM-768, X25519 and ChaCha20-Poly1305;
+- an optional pre-shared key (32 random bytes, kept secret) that keeps a file's content
+  safe even if both public-key algorithms fail;
+- a binary header made only of fixed-size fields, with no parsing options;
 - sender signatures built into the format, bound to the exact file and its recipients,
   and encrypted so that only readers of the file learn who signed it;
-- chunks processed in parallel, at about 3.5 GiB per second on a 4-core machine.
+- chunks processed in parallel; measured speeds are in [`docs/VERIFY.md`](docs/VERIFY.md).
 
 Whether those choices are worth a new format is an open question, and until QLE has
 been independently reviewed the honest answer for production use is age.
@@ -49,7 +57,8 @@ been independently reviewed the honest answer for production use is age.
 
 Two implementations must agree on 97 test-vector checks (69 files, 5 key derivations,
 23 key-parsing cases), and each must read what the other writes. The libraries
-underneath are also checked against NIST's own ML-KEM-1024 and ML-DSA-87 vectors:
+underneath are also checked against NIST's own ML-KEM-1024 and ML-DSA-87 vectors.
+You need Python 3.10 or later, Rust 1.89 or later, and a C compiler:
 
 ```bash
 pip install -r reference/python/requirements.txt
@@ -77,7 +86,7 @@ be verified yet.
 
 ## Try it
 
-Build the command-line tool (needs Rust and a C compiler):
+Build the command-line tool:
 
 ```bash
 cargo build --release --locked --manifest-path rust/Cargo.toml
@@ -112,10 +121,19 @@ rust/target/release/qle encrypt -r "$(rust/target/release/qle pub /tmp/qle-readm
 rust/target/release/qle decrypt -k /tmp/qle-readme.key --from /tmp/qle-readme.sig /tmp/readme-signed.qle /tmp/readme-signed.copy
 ```
 
+The tool never overwrites a file, so remove these before running the commands again
+(the first one is a secret key):
+
+```bash
+rm /tmp/qle-readme.key /tmp/qle-readme.sig /tmp/readme.qle /tmp/readme.copy /tmp/readme-signed.qle /tmp/readme-signed.copy
+```
+
 Use `-p` for a password instead of keys. `rust/target/release/qle --help` lists every option.
 
 To use the library from Rust, see the example at the top of `rust/src/lib.rs`. It is
-not yet published to a package registry.
+not yet published to a package registry, and Cargo cannot fetch this repository as a
+git dependency because it uses git's SHA-256 object format: clone it and use a `path`
+dependency.
 
 ## Documents
 
@@ -139,7 +157,8 @@ netlify/            the one server function: the public record of solved challen
 wasm/               WebAssembly bindings for the website; wasm/build.sh rebuilds site/pkg
 challenge/          generator for the public decryption challenge
 reference/python/   readable reference implementation, vector and interop tests
-rust/               Rust library and `qle` command-line tool (streaming, any file size)
+rust/               Rust library and `qle` command-line tool (streaming; files up to 256 TiB)
+tests/              end-to-end tests of the tool and tests of the server function
 vectors/            test files: 20 valid, 49 that must be rejected, plus manifest.json and NIST's vectors
 ```
 
@@ -153,7 +172,15 @@ deliberately weakened and solvable; level 3 is QLE as specified. To preview loca
 python3 -m http.server --directory site 8000
 ```
 
-The challenge answers and the level 3 secret key are not in this repository.
+An unsolved challenge does not show that an encryption system is secure. It is here to
+show how encryption fails in practice, and to make one promise checkable: if level 3
+falls, the site says so.
+
+The challenge answers and the level 3 secret key are not in this repository. The
+challenge files were made with `challenge/make_challenge.py` in the environment where
+the code was written, and the answers were then handed to the project owner. Whoever
+runs that script has seen the level 3 key; for a challenge whose key has only ever
+existed on a machine you control, run it yourself and commit its output.
 
 If anyone checks a correct level 3 flag on the site, the site records it and from then
 on shows every visitor a notice that QLE was broken and that we lost. This is automatic:
@@ -162,16 +189,22 @@ solve in Netlify Blobs. A local preview has no such function, so it shows no rec
 The function's logic is tested with `npm test`; it has not yet been exercised on a live
 Netlify deployment.
 
-Two things the site's operator must do to keep that record honest:
+What the site's operator must do to keep that record honest:
 
+- **After the first deploy**, open `/api/challenge` on the live site. It must answer
+  with `"recording": true`. The function records a solve only when Netlify tells it
+  that it is the site's published production deploy; if the answer is `false`, no
+  solve would be recorded.
 - **Before publishing the level 3 secret key**, add `"closed": true` to
-  `site/challenge/challenge.json` and deploy. After that, correct flags are confirmed
-  but no longer recorded. Otherwise anyone could decrypt level 3 with the published key
-  and trigger the notice.
+  `site/challenge/challenge.json`, deploy, and check that `/api/challenge` now says
+  `"closed": true`. After that, correct flags are confirmed but no longer recorded.
+  Otherwise anyone could decrypt level 3 with the published key and trigger the
+  notice. Older deploys stay reachable at their own addresses, but they are no longer
+  the published deploy, so they cannot record either.
 - **Turn off deploy previews for pull requests** in Netlify. The record is shared by
   every deploy of the site, and a preview runs the pull request's own code. The
-  function refuses to write outside the production deploy, but a pull request could
-  remove that check.
+  function refuses to write outside the published production deploy, but a pull
+  request could remove that check.
 
 ## What QLE does not do (version 1)
 
@@ -191,6 +224,9 @@ and an external audit.
 
 ## Licence
 
-Code is licensed under [Apache-2.0](LICENSE). The specification, guides and test
-vectors (`docs/`, `vectors/`) are dedicated to the public domain under
-[CC0 1.0](LICENSES/CC0-1.0.txt), so anyone may implement QLE freely. See [`NOTICE`](NOTICE).
+Code, including the website, is licensed under [Apache-2.0](LICENSE). The
+specification, guides and QLE's own test vectors (`docs/`, and `vectors/` except
+`nist-acvp.json`) are dedicated to the public domain under
+[CC0 1.0](LICENSES/CC0-1.0.txt), so anyone may implement QLE freely.
+`vectors/nist-acvp.json` is NIST's work, redistributed under NIST's own terms. See
+[`NOTICE`](NOTICE).

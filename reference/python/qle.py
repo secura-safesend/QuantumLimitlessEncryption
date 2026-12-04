@@ -305,7 +305,7 @@ def open_payload(payload_key: bytes, payload: bytes) -> bytes:
 def _check_psk(psk):
     # HKDF pads its salt with zeros, so an all-zero key would equal no key (R-38).
     if psk is not None and (len(psk) != PSK_LEN or not any(psk)):
-        raise ValueError("pre-shared key must be exactly 32 bytes")
+        raise ValueError("pre-shared key must be exactly 32 bytes and not all zero")
 
 
 def password_ok(password: bytes) -> bool:
@@ -491,4 +491,8 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    main(sys.argv)
+    try:
+        main(sys.argv)
+    except (OSError, ValueError) as error:
+        # For example: the output file already exists, or the key text is malformed.
+        sys.exit(f"qle.py: {error}")

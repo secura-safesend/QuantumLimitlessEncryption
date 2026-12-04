@@ -5,7 +5,8 @@ rule in the QLE design that is meant to prevent it. Each rule has an ID (`R-nn`)
 
 **A rule is a requirement, not a claim that it is enforced.** Section 9 lists, rule by
 rule, what enforces it today. Several rules are not yet enforced by any test or tool,
-and that section says so.
+and that section says so. There is no rule R-21 and no item 3.3: both belonged to
+parts of earlier drafts that were removed (section 7).
 
 **Honest limit:** nobody can prove the absence of *unknown* flaws. Section 10 lists what
 limits the damage if one is found.
@@ -42,7 +43,7 @@ Last reviewed: 2026-12-04.
 | 2.6 | Decapsulation failure is silent by design (implicit rejection returns a pseudo-random key). | R-09: the header MAC (R-20) detects a wrong key; nothing is decrypted before it verifies. | Design |
 | 2.7 | Private-key format confusion (64-byte seed versus expanded key) has caused interoperability and validation bugs. | R-10: QLE stores only the seed; expanded keys are never serialised. | Design |
 | 2.8 | Bad randomness at encapsulation exposes the shared secret. | R-11: randomness comes only from the operating system generator (or the validated module's generator); failure aborts. | Impl |
-| 2.9 | Bugs have been reported even in formally verified libraries and their specifications. "Verified" is not "bug-free". | R-12: two independent implementations must agree on all vectors. | Impl |
+| 2.9 | Bugs have been reported even in formally verified libraries and their specifications. "Verified" is not "bug-free". | R-12: two implementations built on unrelated cryptographic libraries must agree on all vectors. Both were written by this project, so they can share a misreading of the specification. | Impl |
 | 2.10 | Large sizes: public key 1568 bytes, ciphertext 1568 bytes per recipient. | Documented; acceptable for files, heavy for very short messages. | Accepted |
 
 ## 3. The hybrid combiner (ML-KEM-1024 + P-384)
@@ -50,8 +51,8 @@ Last reviewed: 2026-12-04.
 | # | Known issue | QLE rule | Status |
 |---|---|---|---|
 | 3.1 | Naive combiners (hash only the two secrets) are not secure in general. | R-13: the combiner hashes both shared secrets and binds both ciphertexts and the full recipient public key (SPEC 5.1). | Design |
-| 3.2 | The IETF hybrid-KEM combiners are still Internet-Drafts, and use SHA-3, which is outside the CNSA 2.0 list. QLE therefore uses its own SP 800-56C-style HKDF-SHA-384 combiner. | R-14: this combiner is simple and follows a NIST pattern, but it is QLE-specific and has no published proof. It is a priority item for external review. | Accepted |
-| 3.4 | The NSA does not require hybrids and has said it wants standalone ML-KEM-1024; its concern is complexity, not security. The German and French agencies (BSI, ANSSI) recommend hybrids. | R-01 stands: QLE is hybrid. See section 10 for the trade-off. | Accepted |
+| 3.2 | The IETF hybrid-KEM combiners are still Internet-Drafts, and use SHA-3, where the CNSA 2.0 list names SHA-384 and SHA-512. QLE therefore uses its own SP 800-56C-style HKDF-SHA-384 combiner. (QLE is not strictly within that list either: it offers no classical key exchange and no password hash, so P-384 and PBKDF2 come from the wider NIST set.) | R-14: this combiner is simple and follows a NIST pattern, but it is QLE-specific and has no published proof. It is a priority item for external review. | Accepted |
+| 3.4 | The NSA does not require hybrids and has said it wants standalone ML-KEM-1024; its concern is complexity, not security. The German and French agencies (BSI, ANSSI) recommend hybrids. | R-01 stands: QLE is hybrid. See section 11 for the decision. | Accepted |
 
 ## 4. AES-256-GCM (bulk cipher, FIPS 197 and NIST SP 800-38D)
 
@@ -109,9 +110,9 @@ Their issue lists are in the git history of this file.
 | 8.7 | Parser bugs: integer overflow, unbounded allocation, malformed lengths. | R-31: fixed-size fields wherever possible, strict limits on the rest, memory-safe languages, and fuzzing. | Impl |
 | 8.8 | No sender authentication: anyone can encrypt to a recipient. | R-32: a sender can sign a file with ML-DSA-87 (section 8a). An unsigned file still proves nothing about its origin, and the tool says so on every decryption. | Design |
 | 8.9 | No forward secrecy: a stolen private key decrypts all past files. | R-33: inherent to file encryption; documented in the threat model. | Accepted |
-| 8.10 | File size and recipient count are visible. | R-34: documented; optional padding is planned. | Accepted |
+| 8.10 | File size and recipient count are visible. | R-34: documented. Version 1 has no padding; pad the content yourself if its size is sensitive. | Accepted |
 | 8.11 | Keys linger in memory, swap or crash dumps. | R-35: the Rust library wipes the secrets it holds directly and enables wiping in its ML-KEM and AES-GCM libraries. Some intermediate values inside dependencies (for example the HKDF state) are not wiped. Not possible in Python or browsers. | Impl |
-| 8.12 | Browser-delivered code can be altered by the server on any page load. | R-36: the website demo is labelled "not for real secrets"; the CLI and packages are the supported route. | Accepted |
+| 8.12 | Browser-delivered code can be altered by the server on any page load. | R-36: the website demo is labelled "not for real secrets". The command-line tool, built from source, is the way to test QLE; nothing here is recommended for real data yet. | Accepted |
 | 8.13 | Downgrade to a weaker algorithm through negotiation. | R-22: there is exactly one algorithm set and nothing is negotiated; the format version is the magic value. | Design |
 | 8.13a | A future break of every public-key algorithm in QLE. | R-38: optional pre-shared key mixed into key derivation; the file stays secure while that key is secret. The key must be 32 random bytes; an all-zero key would equal no key and is refused. It protects the content, not a password: a guessed password can still be confirmed without it. | Design |
 | 8.14 | Supply-chain compromise of a dependency. | R-37: pinned versions with lock files, an automated advisory check, and a table of each direct dependency ([`DEPENDENCIES.md`](DEPENDENCIES.md)). | Impl |
@@ -132,7 +133,7 @@ Their issue lists are in the git history of this file.
 | 8a.9 | Signatures are transferable proof: a recipient can show a third party that the signer signed the content. There is no deniability. | Documented in the specification. | Accepted |
 | 8a.10 | The signing key and the decryption key come from the same 32-byte seed, so one stolen file loses both. | Accepted: each is derived under its own HKDF label, so neither reveals the other, and one file is easier to protect than two. | Accepted |
 | 8a.11 | A streaming reader has released the plaintext before it reaches the signature at the end of the file. | R-30 applies unchanged: the `qle` tool writes to a private temporary file and discards it if the signature fails. | Accepted |
-| 8a.12 | Implementation bugs and timing leaks in ML-DSA libraries (rejection sampling, hint decoding). The Rust library used here is young and marks itself as unaudited. | Two independent implementations (OpenSSL and RustCrypto) must agree on every signed vector, including 17 that must be rejected; pinned versions; advisory scan in CI. Constant-time behaviour is **not** verified (R-03). | Impl |
+| 8a.12 | Implementation bugs and timing leaks in ML-DSA libraries (rejection sampling, hint decoding). The Rust library used here is young and marks itself as unaudited. | Two implementations on unrelated libraries (OpenSSL and RustCrypto) must agree on every signed vector, including 17 that must be rejected; pinned versions; advisory scan in CI. Constant-time behaviour is **not** verified (R-03). | Impl |
 
 ## 9. What enforces each rule today
 
@@ -154,6 +155,7 @@ means `rust/tests/`. **NOT YET** means nothing automated enforces the rule.
 | R-42 | Vectors `sig-bad-content-swapped`, `sig-bad-chunks-reordered` (content re-encrypted by a recipient under the file's own keys) |
 | R-43 | Outsider cases only. The insider case is vectors `ok-insider-removed-signature` (accepted, as expected) and `bad-insider-removed-signature` (refused when the sender is named). Vectors `sig-bad-flag-cleared`, `sig-bad-flag-cleared-block-removed`, `sig-bad-block-missing`, `sig-bad-flag-set-no-block`, `sig-bad-block-truncated`, `sig-bad-trailing-byte` |
 | R-44 | End-to-end test: the signer's public key does not appear in a signed file. That the encrypted block leaks nothing else is by design, not by test |
+| R-04, R-07, R-14, R-27, R-33, R-34, R-36 | Documentation only. These rules state a limit or a scope; there is nothing for a test to enforce |
 | R-10 | Key format (seed only); key-derivation checks in the vector manifest |
 | R-11, R-15, R-15a | Code review only. The API takes no nonce, key or salt from callers |
 | R-12 | 97 vector checks (69 files, 5 key derivations, 23 key-parsing cases) run by Python and Rust; 57 interop checks. NIST's own ML-KEM-1024 and ML-DSA-87 vectors (`vectors/nist-acvp.json`): 75 checks against the Python side's library and 110 against the Rust side's. The Python library cannot run NIST's encapsulation and decapsulation groups, so those are Rust-only |
@@ -164,10 +166,10 @@ means `rust/tests/`. **NOT YET** means nothing automated enforces the rule.
 | R-27a, R-27b, R-28 | Vector `bad-password-trailing-zero`; Rust test `rejects_bad_inputs` (length, zero byte) |
 | R-29 | Vectors `bad-truncated-*`, `bad-chunks-swapped`, `bad-chunk-duplicated`, `bad-trailing-data`, `bad-empty-final-chunk`, `bad-missing-final-flag`; Rust truncation and batch-boundary tests |
 | R-30 | `qle` tool: private temporary file, removed on failure, on a panic and on SIGINT, SIGTERM or SIGHUP, and never moved over an existing file; interop test checks no partial output is left and nothing is overwritten. If the process is killed outright (SIGKILL, SIGQUIT, power loss) a file named `.qle-tmp-…` holding partial output can remain: **NOT YET** prevented |
-| R-31 | Rust test `garbage_never_panics_or_decrypts` (3,000 pseudo-random inputs). Three coverage-guided fuzz targets in `rust/fuzz` (arbitrary files, key parsers, tampering with valid files); they have had short runs of a few minutes each with no finding, and do **NOT YET** run continuously or in CI |
+| R-31 | Rust test `garbage_never_panics_or_decrypts` (3,000 pseudo-random inputs). Three coverage-guided fuzz targets in `rust/fuzz` (arbitrary files, key parsers, tampering with valid files); they have had runs of a few minutes each with no finding, which for the two slow targets is only a few thousand inputs (see `VERIFY.md`). They do **NOT YET** run continuously or in CI |
 | R-35 | `zeroize` on secrets in Rust. Not verified by tooling; not possible in Python or browsers |
 | R-37 | Lock files; `cargo audit` in CI. Audit status of dependencies is unconfirmed (see `DEPENDENCIES.md`) |
-| R-38 | Vectors `ok-*-psk`, `bad-psk-*` (including a zero-padded key and an all-zero key) |
+| R-38 | Vectors `ok-*-psk`, `bad-psk-*` (a missing key, a wrong key one bit away from the right one, a zero-padded key and an all-zero key) |
 
 ## 10. Unknown issues: what limits the damage
 
@@ -179,7 +181,8 @@ We cannot list what nobody has found. These measures bound the harm:
 3. **One suite per version.** There is no negotiation and no choice to get wrong. A
    broken algorithm is retired by a new format version.
 4. **Conservative limits.** Data and usage limits sit far below the best known attacks.
-5. **Two implementations** that must agree on every test vector, positive and negative.
+5. **Two implementations**, on unrelated cryptographic libraries, that must agree on
+   every test vector, positive and negative.
 6. **Public specification and a private reporting channel** (`SECURITY.md`).
 7. **This register is reviewed on every release** and whenever a new attack is published.
 

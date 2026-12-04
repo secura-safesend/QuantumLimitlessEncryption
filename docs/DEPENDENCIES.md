@@ -17,11 +17,19 @@ any of them**; treat every entry as unaudited until a report is cited here.
 | `getrandom` | Operating-system random generator; the only source of randomness | |
 | `subtle` | Constant-time comparison | |
 | `zeroize` | Wiping secrets from memory | |
+| `base64` | The text form of keys, including the secret key | Not written to run in constant time |
 | `crypto-bigint` (RustCrypto, through `p384`) | Reducing a 56-byte secret to a P-384 scalar | Version 0.7.6 or later, which fixes timing advisory RUSTSEC-2026-0387 |
-| `ctrlc`, `rpassword`, `unicode-normalization` | Command-line tool only: clean-up on interrupt, password prompt, password normalisation | Not cryptographic |
+| `ctrlc`, `rpassword`, `unicode-normalization` | Used only by the command-line tool: clean-up on interrupt, password prompt, password normalisation. The tool and the library are one crate, so these are also built when the library is used natively, though not for WebAssembly | Not cryptographic |
 
-The full, pinned dependency set is in `rust/Cargo.lock` and `wasm/Cargo.lock`.
-`cargo audit` checks both against the RustSec advisory database in CI.
+The full, pinned dependency sets are in `rust/Cargo.lock`, `wasm/Cargo.lock` and
+`rust/fuzz/Cargo.lock` (fuzzing only). `cargo audit` checks all three against the
+RustSec advisory database in CI.
+
+## Website server function (`netlify/`)
+
+| Package | Used for | Notes |
+|---|---|---|
+| `@netlify/blobs` | Storing when each challenge level was first solved | Not cryptographic. Pinned in `package-lock.json`; `npm audit` checks it in CI |
 
 ## Python reference (`reference/python/`)
 
@@ -35,6 +43,8 @@ behaviour or wipe secrets from memory, so it is a specification aid, not a produ
 
 ## Shared code between the two implementations
 
-The two implementations are independent in everything except, by default, bulk AES-GCM:
-AWS-LC and OpenSSL share ancestry. Building the Rust library with
-`--no-default-features` uses pure-Rust AES-GCM instead, and CI runs the tests both ways.
+Both implementations were written by this project, so they can share a misreading of
+the specification. What is separate is the cryptographic code underneath: they share
+none except, by default, bulk AES-GCM, because AWS-LC and OpenSSL share ancestry.
+Building the Rust library with `--no-default-features` uses pure-Rust AES-GCM instead,
+and CI runs the tests both ways.

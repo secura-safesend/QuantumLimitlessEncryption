@@ -20,6 +20,8 @@ jobs:
           git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}" .
           git fetch --depth 1 origin "$REF"
           git checkout --detach FETCH_HEAD
+          # Do not leave the token where later steps' build scripts could read it.
+          git remote set-url origin "https://github.com/${REPO}"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -38,6 +40,8 @@ jobs:
           git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}" .
           git fetch --depth 1 origin "$REF"
           git checkout --detach FETCH_HEAD
+          # Do not leave the token where later steps' build scripts could read it.
+          git remote set-url origin "https://github.com/${REPO}"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -46,6 +50,10 @@ jobs:
       - name: Tests with pure-Rust cryptography only
         run: cargo test --release --locked --no-default-features --manifest-path rust/Cargo.toml
       - run: cargo clippy --release --all-targets --manifest-path rust/Cargo.toml -- -D warnings
+      - name: Still builds with the oldest supported compiler (rust-version in Cargo.toml)
+        run: |
+          rustup toolchain install 1.89.0 --profile minimal
+          cargo +1.89.0 check --locked --all-targets --manifest-path rust/Cargo.toml
       - run: cargo build --release --locked --manifest-path rust/Cargo.toml
       - run: python3 reference/python/interop_test.py rust/target/release/qle
       - run: python3 tests/e2e.py rust/target/release/qle
@@ -63,9 +71,13 @@ jobs:
           git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}" .
           git fetch --depth 1 origin "$REF"
           git checkout --detach FETCH_HEAD
-      - run: rustup target add wasm32-unknown-unknown
-      - run: cargo build --release --locked --target wasm32-unknown-unknown
-        working-directory: wasm
+          # Do not leave the token where later steps' build scripts could read it.
+          git remote set-url origin "https://github.com/${REPO}"
+      - run: cargo install wasm-bindgen-cli --locked --version 0.2.130
+      - name: The committed site/pkg is exactly what the source builds
+        run: |
+          sh wasm/build.sh
+          git diff --exit-code -- site/pkg
   dependency-advisories:
     runs-on: ubuntu-latest
     steps:
@@ -78,6 +90,10 @@ jobs:
           git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}" .
           git fetch --depth 1 origin "$REF"
           git checkout --detach FETCH_HEAD
+          # Do not leave the token where later steps' build scripts could read it.
+          git remote set-url origin "https://github.com/${REPO}"
       - run: cargo install cargo-audit --locked
       - run: cargo audit --file rust/Cargo.lock
       - run: cargo audit --file wasm/Cargo.lock
+      - run: cargo audit --file rust/fuzz/Cargo.lock
+      - run: npm audit --omit=dev

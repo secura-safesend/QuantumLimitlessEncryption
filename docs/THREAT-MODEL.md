@@ -48,7 +48,7 @@ The attacker can:
 | Timing side channels in dependencies | QLE relies on its cryptographic libraries being constant-time; this is not yet verified by tooling (R-03, R-05). |
 | Denial of service | An attacker who can modify a file can always make it undecryptable. |
 | Code delivered by a web page | A website can change the code it serves on any visit. The browser demo is for exploration only (R-36). |
-| Flaws not yet found | QLE is unaudited. See section 9 of the known-issues register for how damage is limited. |
+| Flaws not yet found | QLE is unaudited. See section 10 of the known-issues register for how damage is limited. |
 
 ## Assumptions
 

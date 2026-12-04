@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>QLE — Quantum Limitless Encryption</title>
-<meta name="description" content="QLE is an open post-quantum encryption format built only from NIST-approved algorithms. Try it in your browser, verify it yourself, and take the decryption challenge.">
+<meta name="description" content="QLE is an experimental, unaudited post-quantum encryption format that uses only NIST-standardised algorithms. Try it in your browser, verify it yourself, and take the decryption challenge.">
 <meta property="og:title" content="QLE — Quantum Limitless Encryption">
 <meta property="og:description" content="An open post-quantum encryption format with a public specification, two implementations and test vectors. Experimental and unaudited.">
 <meta property="og:type" content="website">
@@ -26,7 +26,11 @@
   NIST-standardised algorithms, combined in a design of its own, with a public specification,
   two implementations and test vectors anyone can run.</p>
   <p class="warning"><strong>Experimental and unaudited.</strong> QLE has not been independently
-  reviewed, and much of it was written with AI assistance. Do not use it to protect real data yet.</p>
+  reviewed, and almost all of it was written by an AI assistant under human direction. Do not use it
+  to protect real data yet.</p>
+  <p class="note">About the name: “Quantum Limitless” is a project name, not a technical claim. QLE runs
+  on ordinary computers and uses conventional cryptography chosen to resist attack by quantum
+  computers. Like every encryption system it has limits, and the specification states them.</p>
   <div class="actions">
     <a class="button primary" href="#demo">Try it in your browser</a>
     <a class="button" href="#verify">Verify it yourself</a>
@@ -56,8 +60,8 @@
     </tbody>
   </table></div>
   <div class="cards">
-    <article><h3>Two locks, not one</h3><p>A file stays private unless both the post-quantum algorithm and the classical one are broken.</p></article>
-    <article><h3>Tamper-evident</h3><p>Changing, cutting, reordering or appending any part of a file makes decryption fail.</p></article>
+    <article><h3>Two locks, not one</h3><p>The key exchange is built to hold unless both the post-quantum algorithm and the classical one are broken. How QLE combines the two has no published proof yet.</p></article>
+    <article><h3>Tamper-evident</h3><p>Nobody who cannot decrypt a file can change, cut, reorder or extend it without decryption failing. Someone who can decrypt it can always write a different file; only a signature checked against a sender you name tells you who wrote what you received.</p></article>
     <article><h3>One suite</h3><p>Nothing is negotiated, so there is no weaker mode to be downgraded to.</p></article>
     <article><h3>Signed, privately</h3><p>A sender can sign a file. The signature is tied to that exact file and its recipients, and only people who can read the file can see who signed it.</p></article>
   </div>
@@ -67,7 +71,7 @@
 <section id="demo">
   <h2>Try it</h2>
   <p>Everything below runs inside this browser tab, using the same Rust code as the command-line tool, compiled to WebAssembly. Nothing is uploaded.</p>
-  <p class="warning">Use this page to explore, not for real secrets: a website can change the code it serves at any time. For real use, build the command-line tool from source.</p>
+  <p class="warning">Use this page to explore, not for real secrets: a website can change the code it serves at any time. QLE is not ready for real secrets anywhere yet; to test it properly, build the command-line tool from source.</p>
 
   <div class="panel">
     <div class="tabs" role="group" aria-label="Protect with">
@@ -91,7 +95,7 @@
 
     <div id="password-fields" hidden>
       <label for="password">Password</label>
-      <input id="password" type="password" autocomplete="off">
+      <input id="password" type="password" autocomplete="off" placeholder="at least 12 characters">
       <p class="note">This demo runs 600,000 rounds of PBKDF2, the minimum the format allows, so it takes a moment. The command-line tool defaults to 1,000,000.</p>
     </div>
 
@@ -151,14 +155,14 @@
     <article>
       <span class="tag hard">Level 3 · full strength</span>
       <h3>QLE itself</h3>
-      <p>A message and an image, encrypted to a public key exactly as the specification says. The secret key is kept offline.</p>
+      <p>A message and an image, encrypted to a public key exactly as the specification says. The secret key is not in the repository or on this server.</p>
       <p><a href="challenge/level3-message.qle">message.qle</a> · <a href="challenge/level3-image.qle">image.qle</a> · <a href="challenge/level3-public-key.txt">public key</a></p>
     </article>
   </div>
 
   <h3>Check a flag</h3>
   <p>Each solved file contains a flag that looks like <code>QLE{…}</code>. It is checked in your browser against a published hash. A wrong flag is not sent anywhere. A correct flag is sent to this site so the solve is recorded for everyone to see. Only the time of the first solve is stored, and nothing about you.</p>
-  <p><strong>If a level 3 flag is ever checked here, this site will say so at the top of every page, automatically:</strong> that QLE was broken and that we lost.</p>
+  <p><strong>If a level 3 flag is ever checked here, this site will say so at the top of this page, automatically:</strong> that QLE was broken and that we lost.</p>
   <div class="row">
     <input id="flag" type="text" aria-label="Flag" spellcheck="false" autocomplete="off" placeholder="QLE{…}">
     <button type="button" id="check-flag" class="button primary">Check</button>
@@ -167,7 +171,7 @@
   <p id="solve-record" class="note" role="status"></p>
 
   <h3>Keeping us honest</h3>
-  <p>The SHA-256 hash of the level 3 secret key was published with the files. When the challenge ends, recording of solves will be switched off first, and then the key will be released so anyone can confirm it matches and decrypt the files.</p>
+  <p>The SHA-256 hash of the level 3 secret key (of its text form, <code>QLE1SEC_…</code>, with no line ending) was published with the files. When the challenge ends, recording of solves will be switched off first, and then the key will be released so anyone can confirm it matches and decrypt the files.</p>
   <pre id="commitment" class="mono">loading…</pre>
   <details><summary>SHA-256 of every challenge file</summary><pre id="file-hashes" class="mono"></pre></details>
 
@@ -177,11 +181,14 @@
 
 <section id="verify">
   <h2>Verify it yourself</h2>
-  <p>Two implementations, one in Python on OpenSSL and one in Rust, must agree on 97 test-vector checks and read each other's files. The Rust tests run twice: once with AWS-LC for bulk encryption and once with pure-Rust code only.</p>
+  <p>Two implementations, one in Python on OpenSSL and one in Rust, must agree on 97 test-vector checks and read each other's files. The libraries underneath are also checked against NIST's own test vectors. The Rust tests run twice: once with AWS-LC for bulk encryption and once with pure-Rust code only. Both implementations were written by this project; what differs is the cryptographic code they rely on.</p>
   <pre class="mono">pip install -r reference/python/requirements.txt
 python3 reference/python/verify_vectors.py
+python3 reference/python/verify_nist.py
 cargo test --release --locked --manifest-path rust/Cargo.toml
-cargo test --release --locked --no-default-features --manifest-path rust/Cargo.toml</pre>
+cargo test --release --locked --no-default-features --manifest-path rust/Cargo.toml
+cargo build --release --locked --manifest-path rust/Cargo.toml
+python3 reference/python/interop_test.py rust/target/release/qle</pre>
   <div class="cards">
     <article><h3><a href="https://github.com/secura-safesend/QuantumLimitlessEncryption/blob/main/docs/SPEC.md">Specification</a></h3><p>The exact byte format and key schedule.</p></article>
     <article><h3><a href="https://github.com/secura-safesend/QuantumLimitlessEncryption/blob/main/docs/IMPLEMENTING.md">Implementing QLE</a></h3><p>A step-by-step guide and checklist for your own system.</p></article>
@@ -193,7 +200,8 @@ cargo test --release --locked --no-default-features --manifest-path rust/Cargo.t
 <section id="limits">
   <h2>What QLE does not do</h2>
   <ul>
-    <li>It has not been audited, fuzzed or formally verified.</li>
+    <li>It has not been audited or formally verified, and fuzzing has only had short runs.</li>
+    <li>It cannot stop someone who can decrypt a file from making a changed copy.</li>
     <li>An unsigned file proves nothing about who sent it. A signed file proves which key signed it; knowing whose key that is remains up to you.</li>
     <li>It does not hide a file's size or how many recipients it has.</li>
     <li>A stolen secret key decrypts every file ever sent to it.</li>
@@ -203,7 +211,7 @@ cargo test --release --locked --no-default-features --manifest-path rust/Cargo.t
 </main>
 
 <footer>
-  <p>QLE is open source: code under Apache-2.0, specification and test vectors under CC0.
+  <p>QLE is open source: code and this website under Apache-2.0, specification and test vectors under CC0.
   <a href="https://github.com/secura-safesend/QuantumLimitlessEncryption">Source on GitHub</a>.</p>
 </footer>
 <script type="module" src="app.js"></script>

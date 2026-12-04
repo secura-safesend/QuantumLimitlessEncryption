@@ -1,0 +1,6 @@
+# The website's WebAssembly file (site/pkg) is committed, and CI checks that
+# building this crate gives exactly that file. That needs one fixed compiler.
+[toolchain]
+channel = "1.97.0"
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"

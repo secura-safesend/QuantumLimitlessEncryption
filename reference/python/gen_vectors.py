@@ -201,7 +201,8 @@ add("bad-missing-final-flag", raw_recipient_file(msg, payload_fn=missing_final_f
     "only chunk sealed without the final flag", seed=SEED_A)
 psk_file = qle.encrypt(msg, recipients=[PUB_A], psk=PSK)
 add("bad-psk-missing", psk_file, None, "file needs a pre-shared key, none supplied", seed=SEED_A)
-add("bad-psk-wrong", psk_file, None, "wrong pre-shared key", seed=SEED_A, psk=bytes(32))
+add("bad-psk-wrong", psk_file, None, "wrong pre-shared key: the right one with its last bit flipped",
+    seed=SEED_A, psk=PSK[:-1] + bytes([PSK[-1] ^ 1]))
 add("bad-psk-zero-padded", psk_file, None,
     "correct pre-shared key with one zero byte appended (33 bytes); wrong length",
     seed=SEED_A, psk=PSK + b"\x00")

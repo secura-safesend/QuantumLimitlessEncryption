@@ -478,10 +478,10 @@
   {
    "name": "bad-psk-wrong",
    "file": "bad-psk-wrong.qle",
-   "note": "wrong pre-shared key",
+   "note": "wrong pre-shared key: the right one with its last bit flipped",
    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
    "password": null,
-   "psk": "0000000000000000000000000000000000000000000000000000000000000000",
+   "psk": "6465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80818282",
    "valid": false,
    "plaintext_len": null,
    "plaintext_sha256": null

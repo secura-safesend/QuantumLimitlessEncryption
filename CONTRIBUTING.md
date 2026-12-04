@@ -42,6 +42,14 @@ python3 reference/python/interop_test.py rust/target/release/qle
 python3 tests/e2e.py rust/target/release/qle
 ```
 
+```bash
+python3 reference/python/verify_nist.py
+```
+
+```bash
+npm test
+```
+
 ## Rules for changes
 
 - A change to behaviour must change `docs/SPEC.md`, both implementations and the test
@@ -50,4 +58,7 @@ python3 tests/e2e.py rust/target/release/qle
 - Do not add a cryptographic primitive implemented in this repository. QLE only
   composes existing libraries.
 - Update `docs/KNOWN-ISSUES.md` section 9 if a change alters what enforces a rule.
+- A change to `rust/src/lib.rs`, `wasm/` or their lock files changes the website's
+  WebAssembly file. Rebuild it with `wasm/build.sh` and commit `site/pkg`; CI fails if
+  the committed file is not what the source builds.
 - Code is contributed under Apache-2.0; specification and vector changes under CC0.

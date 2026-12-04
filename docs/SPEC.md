@@ -349,8 +349,8 @@ Limits a user needs to know:
   sender; signatures rest on ML-DSA-87 alone (NIST category 5).
 - No forward secrecy, and the file length, the recipient count and whether the file is
   signed are visible. See [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) section 8.
-- Overhead: 56 + 1713 × recipients bytes of header, plus 16 bytes per 64 KiB chunk, plus
-  7235 bytes if signed.
+- Overhead: a header of 56 + 1713 × recipients bytes (122 bytes in password mode), plus
+  16 bytes per 64 KiB chunk, plus 7235 bytes if signed.
 
 ## 11. Test vectors
 

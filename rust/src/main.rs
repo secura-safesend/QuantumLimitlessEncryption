@@ -1,7 +1,7 @@
 //! `qle` command-line tool. EXPERIMENTAL AND UNAUDITED.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufReader, BufWriter, Write};
+use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Mutex;
@@ -42,8 +42,9 @@ A signed file is always checked when decrypted. Without --from, the signer's
 fingerprint is printed but nothing says the signer is who you expect.
 
 Long options also accept --option=VALUE. New passwords must be at least 12
-characters. OUTPUT must not already exist. A file name that starts with a dash
-must come after -- or be written as ./-name.
+characters. INPUT and OUTPUT are file names; a lone - is not accepted. OUTPUT
+must not already exist. A file name that starts with a dash must come after --
+or be written as ./-name.
 ";
 
 const MIN_NEW_PASSWORD_CHARS: usize = 12;
@@ -137,7 +138,7 @@ fn private_new_file() -> OpenOptions {
 
 fn read_secret(path: &str) -> Res<SecretKey> {
     let content = Zeroizing::new(fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?);
-    SecretKey::from_text(&content).map_err(text)
+    SecretKey::from_text(&content).map_err(|e| format!("{path}: {e}"))
 }
 
 /// Passwords are normalised to Unicode NFC so the same typed text always gives
@@ -158,9 +159,14 @@ fn raw_password(file: Option<&str>, confirm: bool) -> Res<Zeroizing<Vec<u8>>> {
         let line = content.split(|&b| b == b'\n').next().unwrap_or(&[]);
         return Ok(Zeroizing::new(line.strip_suffix(b"\r").unwrap_or(line).to_vec()));
     }
-    let first = Zeroizing::new(rpassword::prompt_password("Password: ").map_err(|e| e.to_string())?);
+    let ask = |prompt: &str| {
+        rpassword::prompt_password(prompt)
+            .map(Zeroizing::new)
+            .map_err(|e| format!("cannot ask for a password ({e}); without a terminal, use --password-file"))
+    };
+    let first = ask("Password: ")?;
     if confirm {
-        let second = Zeroizing::new(rpassword::prompt_password("Repeat password: ").map_err(|e| e.to_string())?);
+        let second = ask("Repeat password: ")?;
         if *first != *second {
             return Err("passwords do not match".into());
         }
@@ -219,9 +225,12 @@ fn parse(args: &[String]) -> Res<Options> {
     let mut it = args.iter();
     let mut only_paths = false;
     while let Some(arg) = it.next() {
-        if only_paths || !arg.starts_with('-') || arg == "-" {
+        if only_paths || !arg.starts_with('-') {
             o.paths.push(arg.clone());
             continue;
+        }
+        if arg == "-" {
+            return Err("a lone - is not accepted: name a file (for a file called -, write ./-)".into());
         }
         if arg == "--" {
             only_paths = true;
@@ -243,12 +252,19 @@ fn parse(args: &[String]) -> Res<Options> {
             }
         };
         match name {
-            "-r" | "--recipient" => o.recipients.push(PublicKey::from_text(&value()?).map_err(text)?),
+            "-r" | "--recipient" => {
+                let given = value()?;
+                let key = PublicKey::from_text(&given).map_err(|e| {
+                    let hint = if Path::new(&given).is_file() { "; to read public keys from a file, use -R" } else { "" };
+                    format!("{name}: {e}{hint}")
+                })?;
+                o.recipients.push(key);
+            }
             "-R" | "--recipients-file" => {
                 let path = value()?;
                 for line in fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?.lines() {
                     // Anything from # to the end of the line is a comment.
-                    let line = line.split('#').next().unwrap_or("").trim();
+                    let line = line.split('#').next().unwrap_or("").trim_matches([' ', '\t', '\n', '\r']);
                     if !line.is_empty() {
                         o.recipients.push(PublicKey::from_text(line).map_err(|e| format!("{path}: {e}"))?);
                     }
@@ -259,7 +275,7 @@ fn parse(args: &[String]) -> Res<Options> {
             "-f" | "--from" => {
                 let given = value()?;
                 let content = if given.starts_with("QLE1SIG_") { given } else { fs::read_to_string(&given).map_err(|e| format!("{given}: {e}"))? };
-                once(&mut o.from, SigningPublicKey::from_text(&content).map_err(text)?, name)?;
+                once(&mut o.from, SigningPublicKey::from_text(&content).map_err(|e| format!("{name}: {e}"))?, name)?;
             }
             "-p" | "--password" => o.password = true,
             "--password-file" => {
@@ -305,8 +321,9 @@ fn set_temp(path: Option<PathBuf>) {
 }
 
 fn install_cleanup_handler() {
-    // Best effort: if the handler cannot be installed the tool still works.
-    let _ = ctrlc::set_handler(|| {
+    // Best effort: if the handler cannot be installed the tool still works,
+    // but the signals may already be caught with nothing left to act on them.
+    let installed = ctrlc::set_handler(|| {
         if let Ok(slot) = TEMP_FILE.lock() {
             if let Some(path) = slot.as_ref() {
                 let _ = fs::remove_file(path);
@@ -314,6 +331,9 @@ fn install_cleanup_handler() {
         }
         std::process::exit(130);
     });
+    if installed.is_err() {
+        note("qle: note: could not watch for interrupts, so Ctrl-C may not stop this run");
+    }
 }
 
 /// Removes the temporary file when dropped: on success, on any error, and if
@@ -366,7 +386,7 @@ fn with_output(output: &str, work: impl FnOnce(&mut BufWriter<File>) -> Result<(
     getrandom::fill(&mut suffix).map_err(|_| Error::Random)?;
     let name: String = suffix.iter().map(|b| format!("{b:02x}")).collect();
     let tmp = target.with_file_name(format!(".qle-tmp-{name}"));
-    let file = private_new_file().open(&tmp).map_err(|e| in_context(&tmp, e))?;
+    let file = private_new_file().open(&tmp).map_err(|e| in_context(target, e))?;
     set_temp(Some(tmp.clone()));
     let guard = TempFile(tmp);
     let mut writer = BufWriter::new(file);
@@ -381,6 +401,56 @@ fn with_output(output: &str, work: impl FnOnce(&mut BufWriter<File>) -> Result<(
 
 fn open_input(path: &str) -> Res<BufReader<File>> {
     Ok(BufReader::new(File::open(path).map_err(|e| format!("{path}: {e}"))?))
+}
+
+/// How much of the input is remembered for a second attempt. A wrong password
+/// is detected within the header of a password file, which is far smaller.
+const REPLAY_LIMIT: usize = 4096;
+
+/// Input that is opened and read only once, so that a pipe works, yet lets a
+/// second password be tried: what the first attempt read is handed out again.
+struct Replay<R> {
+    inner: R,
+    seen: Vec<u8>,
+    next: usize,
+    past_limit: bool,
+}
+
+impl<R: Read> Replay<R> {
+    fn new(inner: R) -> Self {
+        Replay { inner, seen: Vec::new(), next: 0, past_limit: false }
+    }
+
+    /// Start again from the first byte. False once more than `REPLAY_LIMIT`
+    /// bytes have been read: by then the header was accepted, so no other
+    /// password could open the file.
+    fn rewind(&mut self) -> bool {
+        self.next = 0;
+        !self.past_limit
+    }
+}
+
+impl<R: Read> Read for Replay<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.next < self.seen.len() {
+            let n = buf.len().min(self.seen.len() - self.next);
+            buf[..n].copy_from_slice(&self.seen[self.next..self.next + n]);
+            self.next += n;
+            return Ok(n);
+        }
+        let n = self.inner.read(buf)?;
+        if !self.past_limit {
+            if self.seen.len() + n <= REPLAY_LIMIT {
+                self.seen.extend_from_slice(&buf[..n]);
+                self.next = self.seen.len();
+            } else {
+                self.past_limit = true;
+                self.seen = Vec::new();
+                self.next = 0;
+            }
+        }
+        Ok(n)
+    }
 }
 
 fn encrypt(args: &[String]) -> Res<()> {
@@ -423,7 +493,8 @@ fn decrypt(args: &[String]) -> Res<()> {
     if o.password == o.key.is_some() {
         return Err("give either --key or --password".into());
     }
-    open_input(&o.paths[0])?;
+    // The input is opened once, before any prompt, and read once.
+    let mut input = Replay::new(open_input(&o.paths[0])?);
     let psk = o.psk.as_ref().map(|p| p.as_slice());
     let secret = o.key.as_deref().map(read_secret).transpose()?;
     let passwords = if secret.is_some() { Vec::new() } else { old_passwords(o.password_file.as_deref())? };
@@ -434,12 +505,11 @@ fn decrypt(args: &[String]) -> Res<()> {
     let mut signer = None;
     let mut result = Err(Error::DecryptionFailed);
     for unlock in &unlocks {
-        let mut input = open_input(&o.paths[0])?;
         result = with_output(&o.paths[1], |out| {
             signer = qle::decrypt_verified(&mut input, out, unlock, psk, o.from.as_ref())?;
             Ok(())
         });
-        if !matches!(result, Err(Error::DecryptionFailed)) {
+        if !matches!(result, Err(Error::DecryptionFailed)) || !input.rewind() {
             break;
         }
     }
@@ -483,6 +553,39 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    /// Reads `source` in small pieces, as a pipe may deliver it.
+    struct Trickle<'a>(&'a [u8]);
+
+    impl Read for Trickle<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let n = buf.len().min(self.0.len()).min(700);
+            buf[..n].copy_from_slice(&self.0[..n]);
+            self.0 = &self.0[n..];
+            Ok(n)
+        }
+    }
+
+    /// A second attempt sees the same bytes without the source being read
+    /// again, until more has been read than is kept.
+    #[test]
+    fn replay_reads_the_source_once() {
+        let data: Vec<u8> = (0..10_000u32).map(|i| (i % 251) as u8).collect();
+        let mut input = Replay::new(Trickle(&data));
+        let mut first = vec![0u8; 3000];
+        input.read_exact(&mut first).unwrap();
+        assert!(input.rewind());
+        let mut again = vec![0u8; 1000];
+        input.read_exact(&mut again).unwrap();
+        assert_eq!(first[..1000], again[..]);
+        // Rewinding part way through a replay starts from the first byte again.
+        assert!(input.rewind());
+        let mut all = Vec::new();
+        input.read_to_end(&mut all).unwrap();
+        assert_eq!(all, data);
+        assert!(!input.rewind());
+        assert!(input.seen.is_empty());
+    }
+
     #[test]
     fn option_parsing() {
         let args = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
@@ -502,6 +605,9 @@ mod tests {
         assert!(parse(&args(&["--psk-file", &psk, "in", "missing-out"])).unwrap().psk.is_some());
         assert!(parse(&args(&["-p", "in", &key])).err().unwrap().contains("already exists"));
         assert!(parse(&args(&["--nonsense", "in", "missing-out"])).err().unwrap().contains("unknown option"));
+        assert!(parse(&args(&["-k", &key, "in", "-"])).err().unwrap().contains("lone -"));
+        assert_eq!(parse(&args(&["-k", &key, "in", "--", "-"])).unwrap().paths, ["in", "-"]);
+        assert!(parse(&args(&["-r", &key, "in", "missing-out"])).err().unwrap().contains("use -R"));
         assert!(one_path(&args(&["--help"])).is_err());
         assert_eq!(one_path(&args(&["--", "-odd"])).unwrap(), "-odd");
         fs::remove_dir_all(dir).unwrap();

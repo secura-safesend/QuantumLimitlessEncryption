@@ -961,7 +961,12 @@ mod tests {
         assert_eq!(open_batch(&cipher, MAX_CHUNKS - 2, true, &sealed, &mut plain, 1).unwrap(), MAX_CHUNKS);
         assert!(plain == two);
         assert!(seal_batch(&cipher, MAX_CHUNKS - 1, true, &two, &mut sealed, 1).is_err());
-        assert!(matches!(open_batch(&cipher, MAX_CHUNKS - 1, true, &sealed, &mut plain, 1), Err(Error::DecryptionFailed)));
+        // A reader must refuse chunk index 2^32 even when every tag is valid,
+        // so seal the chunks directly, one past what seal_batch allows.
+        let mut over = vec![0u8; FULL + 1 + TAG];
+        assert!(cipher.seal(chunk_nonce(MAX_CHUNKS - 1, false), &two[..CHUNK], &mut over[..FULL]));
+        assert!(cipher.seal(chunk_nonce(MAX_CHUNKS, true), &two[CHUNK..], &mut over[FULL..]));
+        assert!(matches!(open_batch(&cipher, MAX_CHUNKS - 1, true, &over, &mut plain, 1), Err(Error::DecryptionFailed)));
         assert!(plain.is_empty());
     }
 

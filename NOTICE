@@ -1,14 +1,16 @@
 QLE (Quantum Limitless Encryption)
 Copyright 2026 The QLE Authors
 
-vectors/nist-acvp.json is an extract of test vectors published by the U.S. National
-Institute of Standards and Technology in its ACVP-Server project
-(https://github.com/usnistgov/ACVP-Server). It is NIST's work, not the QLE authors'.
-
-Source code in this repository is licensed under the Apache License, Version 2.0
+Source code in this repository, including the website in site/ and the challenge
+files in site/challenge/, is licensed under the Apache License, Version 2.0
 (see LICENSE).
 
 The specification and guides in docs/ and the QLE test vectors in vectors/ (all files
-except nist-acvp.json) are dedicated
-to the public domain under CC0 1.0 Universal (see LICENSES/CC0-1.0.txt), so that anyone
-may implement QLE without restriction.
+except nist-acvp.json) are dedicated to the public domain under CC0 1.0 Universal
+(see LICENSES/CC0-1.0.txt), so that anyone may implement QLE without restriction.
+
+vectors/nist-acvp.json is an extract of test vectors published by the U.S. National
+Institute of Standards and Technology in its ACVP-Server project
+(https://github.com/usnistgov/ACVP-Server). It is NIST's work, not the QLE authors',
+and is redistributed under NIST's terms, reproduced in LICENSES/NIST-ACVP-Server.txt
+together with a note of what was changed.

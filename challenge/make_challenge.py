@@ -3,8 +3,13 @@
 
 usage: make_challenge.py OUTPUT_DIR SECRETS_FILE
 
-OUTPUT_DIR receives the public files. SECRETS_FILE receives every answer and the
-level 3 secret key; keep it OFFLINE and never commit it. Nothing secret is printed.
+OUTPUT_DIR receives the public files (the site uses site/challenge).
+SECRETS_FILE receives every answer and the level 3 secret key. It must be a new
+file outside this repository; keep it offline and never commit it. Nothing
+secret is printed.
+
+Needs the packages "cryptography" and "Pillow". Run it on a machine you control:
+whoever runs it has seen the level 3 secret key.
 """
 import hashlib
 import io
@@ -14,17 +19,29 @@ import pathlib
 import secrets
 import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "reference" / "python"))
+from PIL import Image, ImageDraw, ImageFont
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "reference" / "python"))
 import qle  # noqa: E402
 
+if len(sys.argv) != 3:
+    sys.exit(__doc__)
 out = pathlib.Path(sys.argv[1])
 secrets_path = pathlib.Path(sys.argv[2])
+# Checked before anything is written, so a refusal leaves no partial output.
+if REPO in secrets_path.resolve().parents:
+    sys.exit("refusing: SECRETS_FILE is inside the repository, where it could be committed")
+if secrets_path.exists():
+    sys.exit(f"refusing: {secrets_path} already exists")
 out.mkdir(parents=True, exist_ok=True)
 words = (pathlib.Path(__file__).parent / "wordlist.txt").read_text().split()
 
 
 def flag():
-    return "QLE{" + secrets.token_hex(12) + "}"
+    # 256 random bits. The hash of each flag is published, so a flag must be
+    # no easier to guess than the encryption is to break.
+    return "QLE{" + secrets.token_hex(32) + "}"
 
 
 answers = {}
@@ -69,19 +86,18 @@ public["levels"].append({"level": 2, "files": {n: sha(n) for n in
                          "flag_sha256": hashlib.sha256(f2.encode()).hexdigest()})
 
 # ---- Level 3: full strength ------------------------------------------------------
-from PIL import Image, ImageDraw, ImageFont  # noqa: E402
-
 seed = os.urandom(32)
 pub = qle.public_key(seed)
 f3_message, f3_image = flag(), flag()
-img = Image.new("RGB", (900, 420), (12, 18, 32))
+flag_font = ImageFont.load_default(size=30)
+width = int(ImageDraw.Draw(Image.new("RGB", (1, 1))).textlength(f3_image, font=flag_font)) + 120
+img = Image.new("RGB", (width, 420), (12, 18, 32))
 draw = ImageDraw.Draw(img)
-draw.rectangle((16, 16, 884, 404), outline=(94, 234, 212), width=3)
-draw.text((450, 110), "You decrypted the QLE level 3 image.", anchor="mm",
+draw.rectangle((16, 16, width - 16, 404), outline=(94, 234, 212), width=3)
+draw.text((width // 2, 110), "You decrypted the QLE level 3 image.", anchor="mm",
           fill=(226, 232, 240), font=ImageFont.load_default(size=36))
-draw.text((450, 215), f3_image, anchor="mm", fill=(94, 234, 212),
-          font=ImageFont.load_default(size=44))
-draw.text((450, 320), "Please report how, privately: see SECURITY.md", anchor="mm",
+draw.text((width // 2, 215), f3_image, anchor="mm", fill=(94, 234, 212), font=flag_font)
+draw.text((width // 2, 320), "Please report how, privately: see SECURITY.md", anchor="mm",
           fill=(148, 163, 184), font=ImageFont.load_default(size=24))
 png = io.BytesIO()
 img.save(png, format="PNG")

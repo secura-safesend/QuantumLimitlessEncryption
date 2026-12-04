@@ -11,6 +11,13 @@ this repository. Please do not open a public issue for a suspected vulnerability
 Reports about the specification are as welcome as reports about code: an ambiguity that
 lets two implementations disagree is a security bug.
 
+## What to expect
+
+This is a small project with no security team and no promised response time. A report
+that is confirmed is fixed in public, recorded in `CHANGELOG.md` and credited to you
+unless you ask otherwise. If you have had no reply after 30 days, you are welcome to
+publish what you found.
+
 ## Scope
 
 In scope: the specification (`docs/SPEC.md`), the Rust library and tool (`rust/`), the

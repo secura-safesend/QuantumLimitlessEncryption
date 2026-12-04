@@ -25,3 +25,17 @@ cd rust && cargo +nightly fuzz run decrypt -- -max_total_time=300 -max_len=30000
 
 Password-mode files are parsed but never key-stretched here, because 600,000 rounds of
 PBKDF2 per input would make fuzzing useless; that path is covered by the test vectors.
+
+The other two targets need no seed files:
+
+```bash
+cd rust && cargo +nightly fuzz run keys -- -max_total_time=300
+```
+
+```bash
+cd rust && cargo +nightly fuzz run tamper -- -max_total_time=300
+```
+
+`decrypt` and `tamper` are slow: each input does real key-exchange work, so they manage
+a few dozen inputs per second on one core, against several thousand for `keys`. A
+five-minute run is a smoke test, not a fuzzing campaign.

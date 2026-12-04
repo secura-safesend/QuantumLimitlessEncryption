@@ -5,7 +5,6 @@ import { handle, publishedHashes } from "../lib/challenge-core.mjs";
 let manifest;
 
 export default async (request, context) => {
-  const store = getStore({ name: "qle-challenge", consistency: "strong" });
   // The published hashes are read from the deployed site itself, so the
   // function can never disagree with what visitors see. A copy is kept only
   // once it has been checked.
@@ -19,11 +18,13 @@ export default async (request, context) => {
     }
     return manifest;
   };
-  // The store is shared by every deploy of the site. Only the production
-  // deploy may write to it; previews and branch deploys can only read.
-  const deployContext = context?.deploy?.context ?? globalThis.Netlify?.env?.get("CONTEXT");
-  const production = deployContext === undefined || deployContext === "production";
-  return handle(request, store, load, { production });
+  // The store is shared by every deploy of the site, and Netlify keeps older
+  // deploys reachable at their own addresses. Only the deploy that is the
+  // site's current published production deploy may write to it, and only when
+  // Netlify says so in as many words; every other deploy can only read.
+  const live = context?.deploy?.context === "production" && context?.deploy?.published === true;
+  const openStore = () => getStore({ name: "qle-challenge", consistency: "strong" });
+  return handle(request, openStore, load, { live });
 };
 
 export const config = { path: "/api/challenge" };

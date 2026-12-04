@@ -2,6 +2,7 @@
 name = "qle"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.89"
 publish = false
 license = "Apache-2.0"
 description = "QLE (Quantum Limitless Encryption) v1: post-quantum file encryption. Experimental, unaudited."

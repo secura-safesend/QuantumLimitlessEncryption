@@ -1,7 +1,11 @@
 # Implementing QLE in your own system
 
+> **QLE is a draft: experimental, unaudited, and its format may still change.** This
+> guide is for people who want to test the specification by implementing it. It is not
+> a recommendation to protect real data with QLE yet.
+
 QLE needs only standard building blocks, so you can implement it in any language
-with a modern cryptographic library. The Python reference is about 480 lines; the Rust
+with a modern cryptographic library. The Python reference is about 500 lines; the Rust
 library in `rust/src/lib.rs` shows a streaming implementation.
 
 ## What your library must provide
@@ -16,7 +20,8 @@ library in `rust/src/lib.rs` shows a streaming implementation.
 | ML-DSA-87 (FIPS 204) | Only for signatures. Key generation **from a 32-byte seed**; sign and verify with a context string |
 | A secure random generator | From the operating system |
 
-Known to work: OpenSSL 3.5 or later (and anything built on it), RustCrypto, AWS-LC.
+The two implementations here use OpenSSL 3.5 or later (through Python's `cryptography`
+package) and the RustCrypto crates. AWS-LC is used here only for AES-256-GCM.
 
 QLE is not a FIPS-approved scheme, and building it on a FIPS-validated module does not
 make it one; see "Standards status" in the specification.
@@ -29,7 +34,9 @@ make it one; see "Standards status" in the specification.
 2. **Decrypt first** — [SPEC sections 4 to 6 and 8](SPEC.md#8-decryption). Check: every
    `ok-*` vector decrypts to the listed SHA-256.
 3. **Reject bad input.** Check: every `bad-*` vector fails. Each one targets a specific
-   mistake; the `note` field in the manifest says which.
+   mistake; the `note` field in the manifest says which. One of them,
+   `bad-insider-removed-signature`, fails only because the manifest names an expected
+   sender (`expect_sender`), which you add in step 5.
 4. **Encrypt** — [SPEC section 7](SPEC.md#7-encryption). Check: the Python reference
    decrypts your output, and you decrypt its output. `reference/python/interop_test.py`
    shows how this is automated for the Rust tool.
@@ -40,7 +47,7 @@ make it one; see "Standards status" in the specification.
    every `sig-bad-*` vector fails. If your library has no ML-DSA-87, reject every file
    with the signed flag.
 
-## Checklist before you ship
+## Checklist for a conforming implementation
 
 - [ ] One generic error for every decryption failure; no "wrong password" versus "corrupt file".
 - [ ] Constant-time comparison for the header MAC.
