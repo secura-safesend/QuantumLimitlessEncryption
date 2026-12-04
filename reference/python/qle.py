@@ -47,6 +47,7 @@ P384_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFC7634D81F4372DDF581A0
 PUB_PREFIX = "QLE1PUB_"
 SEC_PREFIX = "QLE1SEC_"
 SIG_PREFIX = "QLE1SIG_"
+KEY_TEXT_SPACE = " \t\n\r"  # the only characters allowed around a key's text form
 SIG_PK_LEN = 2592       # ML-DSA-87 public key
 SIG_LEN = 4627          # ML-DSA-87 signature
 SIG_BLOCK_LEN = SIG_PK_LEN + SIG_LEN + TAG  # 7235
@@ -121,7 +122,7 @@ def encode_signing_public(pub: bytes) -> str:
 
 
 def decode_signing_public(text: str) -> bytes:
-    text = text.strip()
+    text = text.strip(KEY_TEXT_SPACE)
     if not text.startswith(SIG_PREFIX):
         raise ValueError("not a QLE signing public key")
     pub = _unb64(text[len(SIG_PREFIX):])
@@ -151,7 +152,7 @@ def encode_public(pub: bytes) -> str:
 
 
 def decode_public(text: str) -> bytes:
-    text = text.strip()
+    text = text.strip(KEY_TEXT_SPACE)
     if not text.startswith(PUB_PREFIX):
         raise ValueError("not a QLE public key")
     pub = _unb64(text[len(PUB_PREFIX):])
@@ -164,7 +165,7 @@ def encode_secret(seed: bytes) -> str:
 
 
 def decode_secret(text: str) -> bytes:
-    text = text.strip()
+    text = text.strip(KEY_TEXT_SPACE)
     if not text.startswith(SEC_PREFIX):
         raise ValueError("not a QLE secret key")
     seed = _unb64(text[len(SEC_PREFIX):])

@@ -115,6 +115,12 @@ fn random(buf: &mut [u8]) -> Result<(), Error> {
     getrandom::fill(buf).map_err(|_| Error::Random)
 }
 
+/// SPEC section 3: only space, tab, line feed and carriage return may surround a
+/// key's text form.
+fn trim_key_text(text: &str) -> &str {
+    text.trim_matches([' ', '\t', '\n', '\r'])
+}
+
 fn hkdf(ikm: &[u8], info: &[u8], out: &mut [u8]) {
     Hkdf::<Sha384>::new(None, ikm).expand(info, out).expect("valid HKDF length");
 }
@@ -181,12 +187,15 @@ impl SecretKey {
 
     /// Text form: `QLE1SEC_` followed by base64url.
     pub fn to_text(&self) -> Zeroizing<String> {
-        Zeroizing::new(format!("{SEC_PREFIX}{}", URL_SAFE_NO_PAD.encode(&self.seed[..])))
+        let mut text = Zeroizing::new(String::with_capacity(SEC_PREFIX.len() + 43));
+        text.push_str(SEC_PREFIX);
+        URL_SAFE_NO_PAD.encode_string(&self.seed[..], &mut text);
+        text
     }
 
     /// Parse the text form.
     pub fn from_text(text: &str) -> Result<Self, Error> {
-        let body = text.trim().strip_prefix(SEC_PREFIX).ok_or(Error::InvalidInput("not a QLE secret key"))?;
+        let body = trim_key_text(text).strip_prefix(SEC_PREFIX).ok_or(Error::InvalidInput("not a QLE secret key"))?;
         let raw = Zeroizing::new(URL_SAFE_NO_PAD.decode(body).map_err(|_| Error::InvalidInput("bad secret key encoding"))?);
         let seed: &[u8; 32] = raw[..].try_into().map_err(|_| Error::InvalidInput("bad secret key length"))?;
         Ok(Self::from_seed(seed))
@@ -226,7 +235,7 @@ impl SigningPublicKey {
 
     /// Parse the text form.
     pub fn from_text(text: &str) -> Result<Self, Error> {
-        let body = text.trim().strip_prefix(SIG_PREFIX).ok_or(Error::InvalidInput("not a QLE signing public key"))?;
+        let body = trim_key_text(text).strip_prefix(SIG_PREFIX).ok_or(Error::InvalidInput("not a QLE signing public key"))?;
         let raw = URL_SAFE_NO_PAD.decode(body).map_err(|_| Error::InvalidInput("bad signing public key encoding"))?;
         Self::from_bytes(&raw)
     }
@@ -255,7 +264,7 @@ impl PublicKey {
 
     /// Parse the text form.
     pub fn from_text(text: &str) -> Result<Self, Error> {
-        let body = text.trim().strip_prefix(PUB_PREFIX).ok_or(Error::InvalidInput("not a QLE public key"))?;
+        let body = trim_key_text(text).strip_prefix(PUB_PREFIX).ok_or(Error::InvalidInput("not a QLE public key"))?;
         let raw = URL_SAFE_NO_PAD.decode(body).map_err(|_| Error::InvalidInput("bad public key encoding"))?;
         Self::from_bytes(&raw)
     }
@@ -563,10 +572,25 @@ where
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let job = &job;
+        // Each group waits in a slot. A group whose thread cannot be started
+        // (for example under a process or memory limit) is run on this thread.
+        type Slot<'a> = std::sync::Mutex<Option<(usize, &'a [u8], &'a mut [u8])>>;
+        let slots: Vec<Slot> = groups.map(|(g, (i, o))| std::sync::Mutex::new(Some((g * per, i, o)))).collect();
+        let run = |slot: &Slot| match slot.lock().ok().and_then(|mut group| group.take()) {
+            Some((start, i, o)) => job(start, i, o),
+            None => false,
+        };
+        let run = &run;
         std::thread::scope(|scope| {
-            let handles: Vec<_> = groups.map(|(g, (i, o))| scope.spawn(move || job(g * per, i, o))).collect();
-            handles.into_iter().map(|h| h.join().unwrap_or(false)).fold(true, |a, b| a & b)
+            let handles: Vec<_> = slots.iter().map(|slot| std::thread::Builder::new().spawn_scoped(scope, move || run(slot))).collect();
+            handles
+                .into_iter()
+                .zip(&slots)
+                .map(|(handle, slot)| match handle {
+                    Ok(handle) => handle.join().unwrap_or(false),
+                    Err(_) => run(slot),
+                })
+                .fold(true, |a, b| a & b)
         })
     }
     #[cfg(target_arch = "wasm32")]

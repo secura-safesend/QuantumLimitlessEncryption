@@ -48,8 +48,13 @@ pub fn encrypt_to_recipient(data: &[u8], public_text: &str, signer_secret_text: 
 }
 
 #[wasm_bindgen]
-pub fn encrypt_with_password(data: &[u8], password: &str, iterations: u32) -> Result<Vec<u8>, JsError> {
-    seal(data, &Lock::Password { password: password.as_bytes(), iterations }, None)
+pub fn encrypt_with_password(data: &[u8], password: &str, iterations: f64) -> Result<Vec<u8>, JsError> {
+    // JavaScript numbers are floats: refuse anything that is not a whole number
+    // in range, instead of letting it wrap around.
+    if iterations.fract() != 0.0 || !(qle::PBKDF2_MIN as f64..=qle::PBKDF2_MAX as f64).contains(&iterations) {
+        return Err(JsError::new("iteration count out of range"));
+    }
+    seal(data, &Lock::Password { password: password.as_bytes(), iterations: iterations as u32 }, None)
 }
 
 /// A decrypted file. `signer` is the fingerprint of the key that signed it, if any.
