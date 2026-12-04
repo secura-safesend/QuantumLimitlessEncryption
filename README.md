@@ -47,8 +47,9 @@ been independently reviewed the honest answer for production use is age.
 
 ## Verify it yourself
 
-Two implementations must agree on 90 test-vector checks (66 files, 5 key derivations,
-19 key-parsing cases), and each must read what the other writes:
+Two implementations must agree on 97 test-vector checks (69 files, 5 key derivations,
+23 key-parsing cases), and each must read what the other writes. The libraries
+underneath are also checked against NIST's own ML-KEM-1024 and ML-DSA-87 vectors:
 
 ```bash
 pip install -r reference/python/requirements.txt
@@ -56,6 +57,10 @@ pip install -r reference/python/requirements.txt
 
 ```bash
 python3 reference/python/verify_vectors.py
+```
+
+```bash
+python3 reference/python/verify_nist.py
 ```
 
 ```bash
@@ -135,7 +140,7 @@ wasm/               WebAssembly bindings for the website; wasm/build.sh rebuilds
 challenge/          generator for the public decryption challenge
 reference/python/   readable reference implementation, vector and interop tests
 rust/               Rust library and `qle` command-line tool (streaming, any file size)
-vectors/            test files: 19 valid, 47 that must be rejected, plus manifest.json
+vectors/            test files: 20 valid, 49 that must be rejected, plus manifest.json and NIST's vectors
 ```
 
 ## Website and challenge
@@ -157,19 +162,31 @@ solve in Netlify Blobs. A local preview has no such function, so it shows no rec
 The function's logic is tested with `npm test`; it has not yet been exercised on a live
 Netlify deployment.
 
+Two things the site's operator must do to keep that record honest:
+
+- **Before publishing the level 3 secret key**, add `"closed": true` to
+  `site/challenge/challenge.json` and deploy. After that, correct flags are confirmed
+  but no longer recorded. Otherwise anyone could decrypt level 3 with the published key
+  and trigger the notice.
+- **Turn off deploy previews for pull requests** in Netlify. The record is shared by
+  every deploy of the site, and a preview runs the pull request's own code. The
+  function refuses to write outside the production deploy, but a pull request could
+  remove that check.
+
 ## What QLE does not do (version 1)
 
 - An unsigned file proves nothing about who sent it. A signed file proves which key
   signed it; knowing whose key that is remains up to you.
 - It does not hide file size or the number of recipients.
 - It has no forward secrecy: a stolen secret key decrypts past files.
-- It has not been audited or formally verified, and has had only basic fuzz-style testing.
+- It has not been audited or formally verified. Fuzzing has only had short runs.
+- It cannot stop someone who can decrypt a file from making a changed copy. Only a
+  signature, checked against a sender you name, tells you who wrote what you received.
 - Password mode uses PBKDF2, which resists guessing less well than newer password hashes. Prefer keys.
 
 ## Roadmap
 
-Coverage-guided fuzzing and constant-time checks in CI, official NIST ML-KEM and ML-DSA
-vectors, published packages, a formal analysis of the combiner,
+Sustained fuzzing and constant-time checks in CI, published packages, a formal analysis of the combiner,
 and an external audit.
 
 ## Licence

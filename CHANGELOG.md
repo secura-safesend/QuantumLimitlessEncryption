@@ -25,6 +25,10 @@ Once the format is declared stable, any incompatible change will use a new magic
   `QLE1SIG_` text form for signing public keys. Unsigned files are unchanged, and files
   written before this change still decrypt.
 
+- A pre-shared key of 32 zero bytes is refused: it behaved exactly like no key.
+- Only space, tab, line feed and carriage return may surround a key's text form.
+- Fingerprints are defined for encryption public keys as well as signing keys.
+
 ### Implementations
 - Python reference implementation and test-vector generator.
 - Rust library and `qle` command-line tool with streaming, multi-threaded chunk
@@ -33,6 +37,25 @@ Once the format is declared stable, any incompatible change will use a new magic
   the server and automatically announces a level 3 solve to every visitor.
 - `qle encrypt --sign`, `qle decrypt --from` and `qle sigpub`; `encrypt_signed` and
   `decrypt_verified` in the Rust library; `signer=` and `decrypt_verified` in Python.
+
+### Fixed after a second review, fuzzing and NIST vectors
+- Documentation claimed that header integrity and signature stripping were prevented
+  against everyone. They are prevented only against those who cannot decrypt the file;
+  a recipient holds the file key and can always build a different file. The
+  specification, threat model and register now say so, with test vectors.
+- `qle` could not write to drives without hard links (FAT, exFAT, some phone and network
+  storage), panicked when worker threads could not be started, could leave its
+  temporary file behind after a panic, failed on very long output names, and could not
+  open password files from other software whose password was not Unicode-normalised.
+- Option parsing: `qle keygen --help` created a key file named `--help`; a missing
+  option value silently swallowed the next option; repeated options were ignored.
+- The Python reference accepted Unicode whitespace around keys, accepted two credentials
+  at once, and treated an empty signer as "do not sign". Its vector checker trimmed key
+  text itself, which hid the first of these.
+- The challenge record could be set after the challenge key is published, could be
+  written from preview deploys, and failed silently; see `netlify/lib/challenge-core.mjs`.
+- Added NIST's ML-KEM-1024 and ML-DSA-87 vectors, three fuzz targets, and tests for the
+  2^32 chunk limit.
 
 ### Fixed after internal review
 - `qle` wrote decrypted output through a world-readable temporary file with a

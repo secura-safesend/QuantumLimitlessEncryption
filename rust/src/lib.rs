@@ -257,6 +257,12 @@ impl PublicKey {
         &self.bytes
     }
 
+    /// A short name for this key, for people to compare: the first 32 bytes of
+    /// its SHA-384 hash in lowercase hex.
+    pub fn fingerprint(&self) -> String {
+        Sha384::digest(&self.bytes)[..32].iter().map(|b| format!("{b:02x}")).collect()
+    }
+
     /// Text form: `QLE1PUB_` followed by base64url.
     pub fn to_text(&self) -> String {
         format!("{PUB_PREFIX}{}", URL_SAFE_NO_PAD.encode(&self.bytes))
@@ -454,8 +460,10 @@ fn password_ok(password: &[u8]) -> bool {
     !password.is_empty() && password.len() <= 128 && !password.contains(&0)
 }
 
+/// Exactly 32 bytes and not all zero: HKDF pads its salt with zeros, so an
+/// all-zero key would be the same as no key at all (rule R-38).
 fn check_psk(psk: Option<&[u8]>) -> bool {
-    psk.is_none_or(|p| p.len() == PSK_LEN)
+    psk.is_none_or(|p| p.len() == PSK_LEN && p.iter().any(|&b| b != 0))
 }
 
 /// Read until `buf` is full or the input ends; returns the number of bytes read.
@@ -706,8 +714,8 @@ fn make_stanza(recipient: &PublicKey, file_key: &[u8; 32]) -> Result<Vec<u8>, Er
 
 /// Encrypt everything from `input` to `output`.
 ///
-/// `psk` is an optional pre-shared key of exactly 32 bytes that the reader must
-/// also supply.
+/// `psk` is an optional pre-shared key that the reader must also supply: exactly
+/// 32 bytes, which must be random (an all-zero key is refused).
 pub fn encrypt(input: &mut impl Read, output: &mut impl Write, lock: &Lock, psk: Option<&[u8]>) -> Result<(), Error> {
     encrypt_inner(input, output, lock, psk, None)
 }
@@ -720,7 +728,7 @@ pub fn encrypt_signed(input: &mut impl Read, output: &mut impl Write, lock: &Loc
 
 fn encrypt_inner(input: &mut impl Read, output: &mut impl Write, lock: &Lock, psk: Option<&[u8]>, signer: Option<&SecretKey>) -> Result<(), Error> {
     if !check_psk(psk) {
-        return Err(Error::InvalidInput("pre-shared key must be exactly 32 bytes"));
+        return Err(Error::InvalidInput("pre-shared key must be exactly 32 bytes and not all zero"));
     }
     let mut file_key = Zeroizing::new([0u8; 32]);
     random(&mut file_key[..])?;

@@ -112,9 +112,13 @@ def signing_public_key(seed: bytes) -> bytes:
     return signing_key(seed).public_key().public_bytes_raw()
 
 
-def signing_fingerprint(pub: bytes) -> str:
-    """A short name for a signing key: 32 bytes of its SHA-384 hash, in hex."""
-    return hashlib.sha384(pub).digest()[:32].hex()
+def fingerprint(key: bytes) -> str:
+    """A short name for a public key or signing public key, for people to
+    compare: the first 32 bytes of its SHA-384 hash, in lowercase hex."""
+    return hashlib.sha384(key).digest()[:32].hex()
+
+
+signing_fingerprint = fingerprint
 
 
 def encode_signing_public(pub: bytes) -> str:
@@ -299,7 +303,8 @@ def open_payload(payload_key: bytes, payload: bytes) -> bytes:
 
 # ---- Encrypt (SPEC section 7) ----------------------------------------------
 def _check_psk(psk):
-    if psk is not None and len(psk) != PSK_LEN:
+    # HKDF pads its salt with zeros, so an all-zero key would equal no key (R-38).
+    if psk is not None and (len(psk) != PSK_LEN or not any(psk)):
         raise ValueError("pre-shared key must be exactly 32 bytes")
 
 
@@ -326,7 +331,7 @@ def encrypt(plaintext: bytes, *, recipients=None, password: bytes | None = None,
     if bool(recipients) == (password is not None):
         raise ValueError("give either recipients or a password")
     file_key = os.urandom(32)
-    flags = (FLAG_PSK if psk else 0) | (FLAG_SIGNED if signer else 0)
+    flags = (FLAG_PSK if psk is not None else 0) | (FLAG_SIGNED if signer is not None else 0)
     if recipients:
         if len(recipients) > MAX_RECIPIENTS:
             raise ValueError("too many recipients")
@@ -343,7 +348,7 @@ def encrypt(plaintext: bytes, *, recipients=None, password: bytes | None = None,
         body += wrap_file_key(wrap_key, file_key)
     mac, payload_key = file_keys(file_key, psk, body)
     out = body + mac + seal_payload(payload_key, plaintext)
-    if signer:
+    if signer is not None:
         out += make_signature_block(signer, file_key, psk, mac, plaintext)
     return out
 
@@ -408,8 +413,10 @@ def decrypt_verified(data: bytes, *, seed: bytes | None = None, password: bytes 
             raise QLEError()
         if bool(flags & FLAG_PSK) != (psk is not None):
             raise QLEError()
-        if psk is not None and len(psk) != PSK_LEN:
+        if psk is not None and (len(psk) != PSK_LEN or not any(psk)):
             raise QLEError()
+        if (seed is None) == (password is None):
+            raise QLEError()  # exactly one credential
         signed = bool(flags & FLAG_SIGNED)
         if sender is not None and not signed:
             raise QLEError()
@@ -443,6 +450,7 @@ def decrypt(data: bytes, **kwargs) -> bytes:
 USAGE = """usage:
   qle.py keygen SECRET_FILE            write a new secret key, print the public key
   qle.py pub SECRET_FILE               print the public key for a secret key
+  qle.py sigpub SECRET_FILE            print the signing public key for a secret key
   qle.py encrypt PUBLIC_KEY IN OUT     encrypt IN to OUT for one recipient
   qle.py decrypt SECRET_FILE IN OUT    decrypt IN to OUT
 """
@@ -472,9 +480,11 @@ def main(argv):
     elif len(argv) == 5 and argv[1] == "decrypt":
         seed = decode_secret(open(argv[2]).read())
         try:
-            plain = decrypt(open(argv[3], "rb").read(), seed=seed)
+            plain, signer = decrypt_verified(open(argv[3], "rb").read(), seed=seed)
         except QLEError:
             sys.exit("decryption failed")
+        print("signed by a key with fingerprint " + fingerprint(signer) if signer
+              else "not signed: nothing proves who sent this file", file=sys.stderr)
         _write_new(argv[4], plain)
     else:
         sys.exit(USAGE)

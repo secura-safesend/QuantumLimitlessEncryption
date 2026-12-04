@@ -10,9 +10,10 @@ and that section says so.
 **Honest limit:** nobody can prove the absence of *unknown* flaws. Section 10 lists what
 limits the damage if one is found.
 
-Status key: **Design** = prevented by the format itself. **Impl** = must be enforced by
-every implementation and covered by a test vector. **Accepted** = a documented limit we
-do not fix in v1.
+Status key: **Design** = prevented by the format itself: a reader following the
+specification rejects the bad case. **Impl** = depends on every writer or implementation
+doing the right thing; a reader cannot always tell when one did not. **Accepted** = a
+documented limit we do not fix in v1.
 
 Last reviewed: 2026-12-04.
 
@@ -35,7 +36,7 @@ Last reviewed: 2026-12-04.
 |---|---|---|---|
 | 2.1 | Young algorithm. Lattice cryptanalysis is still improving; a mathematical break is possible. | R-01: hybrid. QLE stays secure if either P-384 or ML-KEM holds. An optional pre-shared key (R-38) covers the case where both fail. | Design |
 | 2.2 | KyberSlash 1 and 2: secret-dependent division timing recovered private keys in minutes to hours from many implementations, including the reference code. | R-03, plus R-05: the chosen library must post-date the KyberSlash fixes and be checked with a constant-time analysis tool. | Impl |
-| 2.3 | Further timing leaks found in *patched* implementations (compiler-introduced branches, plaintext-checking oracles in decapsulation). | R-05, and R-06: decryption returns one single generic error for every failure, with no timing difference between failure kinds. | Impl |
+| 2.3 | Further timing leaks found in *patched* implementations (compiler-introduced branches, plaintext-checking oracles in decapsulation). | R-05, and R-06: decryption returns one single generic error for every failure. Timing is not equalised: for example a wrong mode fails at once and a wrong password only after key stretching. | Impl |
 | 2.4 | Power and fault attacks on embedded devices (for example key recovery on Cortex-M4). | R-07: physical side channels are out of scope for v1; see [`THREAT-MODEL.md`](THREAT-MODEL.md). | Accepted |
 | 2.5 | Missing input validation: FIPS 203 requires a modulus check on encapsulation keys and length checks on ciphertexts. Skipping them has caused real bugs. | R-08: all FIPS 203 input checks are mandatory. | Impl |
 | 2.6 | Decapsulation failure is silent by design (implicit rejection returns a pseudo-random key). | R-09: the header MAC (R-20) detects a wrong key; nothing is decrypted before it verifies. | Design |
@@ -59,7 +60,7 @@ Last reviewed: 2026-12-04.
 | 4.1 | Nonce reuse under one key is catastrophic: it reveals plaintext differences and the authentication key, allowing unlimited forgeries. | R-15: every file has a fresh random 256-bit file key; the nonce is a chunk counter, never random and never caller-supplied. | Design |
 | 4.2 | Not key-committing: one ciphertext can be valid under several keys ("invisible salamanders", partitioning-oracle password attacks). | R-20: header MAC (HMAC-SHA-384) commits to the file key before any chunk is opened. The 48-byte key wrap itself is not committing, so a crafted file can pass the unwrap step under a few candidate keys; all but one then fail the MAC. | Design |
 | 4.3 | One message is limited to about 64 GiB. | R-16: fixed 64 KiB chunks, far below the limit. | Design |
-| 4.3a | The file key is wrapped with an all-zero nonce. | Safe only because each wrap key is used once (fresh ephemeral key, encapsulation or salt per file). R-15a: these values are never caller-supplied. | Design |
+| 4.3a | The file key is wrapped with an all-zero nonce. | Safe only because each wrap key is used once (fresh ephemeral key, encapsulation or salt per file). R-15a: these values are never caller-supplied. | Impl |
 | 4.4 | Limits on the number of encryptions per key; counter overflow for huge files. | R-17: maximum chunk count is fixed in the spec; writers and readers must fail at the limit. | Impl |
 | 4.5 | Truncated tags weaken authentication sharply. | R-18: the full 128-bit tag is mandatory. | Design |
 | 4.6 | Without hardware AES and carry-less multiply, table-based software leaks keys through cache timing. | R-19a: hardware acceleration is used where present; otherwise only a constant-time (bitsliced) implementation is allowed. | Impl |
@@ -86,7 +87,7 @@ Last reviewed: 2026-12-04.
 | 6.4 | Passwords longer than the hash block are pre-hashed, creating trivially equivalent passwords. | R-27a: QLE limits password length to the block size (128 bytes) and forbids zero bytes, because HMAC zero-pads short keys and a trailing zero byte would otherwise give an equivalent password. | Design |
 | 6.5 | Asking for more output than one hash length multiplies the defender's cost but not the attacker's. | R-27b: QLE derives at most 64 bytes, then expands with HKDF. | Design |
 | 6.6 | Partitioning-oracle attacks on password-based encryption. | R-20. | Design |
-| 6.7 | Salt reuse lets one guessing effort attack many files. | R-28: fresh random 16-byte salt per file. | Design |
+| 6.7 | Salt reuse lets one guessing effort attack many files. | R-28: fresh random 16-byte salt per file. | Impl |
 
 ## 7. Removed from the design
 
@@ -101,7 +102,8 @@ Their issue lists are in the git history of this file.
 | 8.1 | Truncation: an attacker cuts the file at a chunk boundary. | R-29: the last chunk carries a "final" flag inside its nonce; a stream without it is an error. | Design |
 | 8.2 | Reordering, duplicating or dropping chunks. | R-29: the chunk counter is in the nonce. | Design |
 | 8.3 | Splicing chunks between two files. | R-15: different file keys. | Design |
-| 8.4 | Header tampering (mode, flags, parameters, recipients). | R-20: the header MAC covers every header byte. | Design |
+| 8.4 | Header tampering (mode, flags, parameters, recipients) by someone who cannot decrypt the file. | R-20: the header MAC covers every header byte. | Design |
+| 8.4a | A recipient, or anyone with the password, holds the file key and can build a different valid header and payload: change the content, drop recipients, add one, or remove a signature. | Cannot be prevented by any format: it equals writing a new file. Readers who need to know the author must name the sender of a signed file (R-45). Vector `ok-insider-removed-signature` shows the accepted case. | Accepted |
 | 8.5 | A malicious sender gives different recipients different content. | R-20: one file key, committed by the header MAC. | Design |
 | 8.6 | Streaming readers act on early chunks before the whole file is verified. | R-30: documented in the spec and threat model. The `qle` tool writes to a temporary file and discards it on failure; library callers must do the same. | Accepted |
 | 8.7 | Parser bugs: integer overflow, unbounded allocation, malformed lengths. | R-31: fixed-size fields wherever possible, strict limits on the rest, memory-safe languages, and fuzzing. | Impl |
@@ -111,18 +113,19 @@ Their issue lists are in the git history of this file.
 | 8.11 | Keys linger in memory, swap or crash dumps. | R-35: the Rust library wipes the secrets it holds directly and enables wiping in its ML-KEM and AES-GCM libraries. Some intermediate values inside dependencies (for example the HKDF state) are not wiped. Not possible in Python or browsers. | Impl |
 | 8.12 | Browser-delivered code can be altered by the server on any page load. | R-36: the website demo is labelled "not for real secrets"; the CLI and packages are the supported route. | Accepted |
 | 8.13 | Downgrade to a weaker algorithm through negotiation. | R-22: there is exactly one algorithm set and nothing is negotiated; the format version is the magic value. | Design |
-| 8.13a | A future break of every public-key algorithm in QLE. | R-38: optional pre-shared key mixed into key derivation; the file stays secure while that key is secret. | Design |
+| 8.13a | A future break of every public-key algorithm in QLE. | R-38: optional pre-shared key mixed into key derivation; the file stays secure while that key is secret. The key must be 32 random bytes; an all-zero key would equal no key and is refused. It protects the content, not a password: a guessed password can still be confirmed without it. | Design |
 | 8.14 | Supply-chain compromise of a dependency. | R-37: pinned versions with lock files, an automated advisory check, and a table of each direct dependency ([`DEPENDENCIES.md`](DEPENDENCIES.md)). | Impl |
 
 ## 8a. Sender signatures (ML-DSA-87, FIPS 204)
 
 | # | Known issue | QLE rule | Status |
 |---|---|---|---|
-| 8a.1 | Deterministic lattice signatures are easier to attack with faults and power analysis, because the same message always gives the same internal values. | R-39: only the hedged mode of FIPS 204 is used, with fresh randomness from the operating system for every signature. | Design |
+| 8a.1 | Deterministic lattice signatures are easier to attack with faults and power analysis, because the same message always gives the same internal values. | R-39: only the hedged mode of FIPS 204 is used, with fresh randomness from the operating system for every signature. A reader cannot tell which mode a writer used. | Impl |
 | 8a.2 | A signature made for one purpose is replayed in another protocol that uses the same key. | R-40: the FIPS 204 context string is `QLE1` and the signed message starts with the label `QLE1 signed file`. The pre-hash variant (HashML-DSA) is not used. | Design |
 | 8a.3 | Sign-then-encrypt "surreptitious forwarding": a recipient decrypts a signed message and re-encrypts it to someone else, who believes the sender wrote to them. | R-41: the signature covers the header MAC, which is unique to one file and its file key. A re-encrypted file has a new header, and the signature does not verify. | Design |
 | 8a.4 | A recipient knows every symmetric key in the file, so authenticated encryption alone does not stop them from changing the content and passing it on to the other recipients. | R-42: the signature covers a hash of the plaintext (a SHA-384 hash of the SHA-384 hash of each chunk), not just the keys. | Design |
-| 8a.5 | Signature stripping: the attacker removes the signature so the file looks like an ordinary unsigned one. | R-43: the "signed" flag is covered by the header MAC, and a signed file without exactly one valid block is rejected. | Design |
+| 8a.5 | Signature stripping: the attacker removes the signature so the file looks like an ordinary unsigned one. | R-43: the "signed" flag is covered by the header MAC, and a signed file without exactly one valid block is rejected. This stops anyone who cannot decrypt the file. A recipient can still rebuild the file as unsigned (8.4a); only naming the sender (R-45) stops that. | Design, against outsiders only |
+| 8a.5a | Replay: a genuine signed file is delivered again later. | Not addressed: a signature carries no date or counter. Put a date or sequence number in the content if it matters. | Accepted |
 | 8a.6 | A signature in the clear tells every observer who sent the file, and lets them test guesses about its content. | R-44: the signer's public key and the signature are encrypted under a key only readers of the file can derive. Outsiders see that a file is signed, and nothing else. | Design |
 | 8a.7 | A reader accepts "validly signed by someone" as if it meant "signed by the person I expect". An attacker replaces the file with one signed by their own key, or with an unsigned one. | R-45: the reader can name the expected sender; then an unsigned file, or one signed by any other key, fails. Without it, the tool prints the signer's fingerprint and a warning. Which key belongs to whom is outside the format. | Accepted |
 | 8a.8 | Only one signature algorithm: there is no classical signature alongside ML-DSA-87, unlike the hybrid key exchange. | Accepted to keep the format small. A break of ML-DSA-87 allows forged signatures; it does not expose any file's content. CNSA 2.0 also specifies ML-DSA-87 alone. | Accepted |
@@ -149,22 +152,22 @@ means `rust/tests/`. **NOT YET** means nothing automated enforces the rule.
 | R-40 | Vectors `sig-bad-context`, `sig-bad-label`, `sig-bad-flat-hash` (correctly encrypted blocks whose signature was made the wrong way) |
 | R-41 | Vector `sig-bad-forwarded`; Rust test `signed_file_tampering_is_rejected` (a block moved between two files from the same signer to the same reader) |
 | R-42 | Vectors `sig-bad-content-swapped`, `sig-bad-chunks-reordered` (content re-encrypted by a recipient under the file's own keys) |
-| R-43 | Vectors `sig-bad-flag-cleared`, `sig-bad-flag-cleared-block-removed`, `sig-bad-block-missing`, `sig-bad-flag-set-no-block`, `sig-bad-block-truncated`, `sig-bad-trailing-byte` |
+| R-43 | Outsider cases only. The insider case is vectors `ok-insider-removed-signature` (accepted, as expected) and `bad-insider-removed-signature` (refused when the sender is named). Vectors `sig-bad-flag-cleared`, `sig-bad-flag-cleared-block-removed`, `sig-bad-block-missing`, `sig-bad-flag-set-no-block`, `sig-bad-block-truncated`, `sig-bad-trailing-byte` |
 | R-44 | End-to-end test: the signer's public key does not appear in a signed file. That the encrypted block leaks nothing else is by design, not by test |
 | R-10 | Key format (seed only); key-derivation checks in the vector manifest |
 | R-11, R-15, R-15a | Code review only. The API takes no nonce, key or salt from callers |
-| R-12 | 90 vector checks (66 files, 5 key derivations, 19 key-parsing cases) run by Python and Rust; 55 interop checks. Official NIST ML-DSA vectors are **NOT YET** included. Official NIST ML-KEM vectors are **NOT YET** included |
-| R-16, R-17, R-18 | Constants in the spec and code. The chunk-count limit is **NOT YET** tested (it needs a 256 TiB input) |
+| R-12 | 97 vector checks (69 files, 5 key derivations, 23 key-parsing cases) run by Python and Rust; 57 interop checks. NIST's own ML-KEM-1024 and ML-DSA-87 vectors (`vectors/nist-acvp.json`): 75 checks against the Python side's library and 110 against the Rust side's. The Python library cannot run NIST's encapsulation and decapsulation groups, so those are Rust-only |
+| R-16, R-17, R-18 | Constants in the spec and code. The chunk-count limit is tested at the batch level (Rust unit test `chunk_count_limit`); a whole file that large would be 256 TiB |
 | R-19, R-19a | Rust decrypts a batch fully before releasing it. The pure-Rust AES is a constant-time bitsliced implementation when hardware AES is unavailable; this is the library's property and is **NOT YET** verified here |
 | R-23, R-24 | Fixed labels in the spec; vectors |
 | R-25, R-26 | Vectors `bad-password-iterations-low`, `bad-password-iterations-high`; `qle` tool minimum password length (interop test) |
 | R-27a, R-27b, R-28 | Vector `bad-password-trailing-zero`; Rust test `rejects_bad_inputs` (length, zero byte) |
 | R-29 | Vectors `bad-truncated-*`, `bad-chunks-swapped`, `bad-chunk-duplicated`, `bad-trailing-data`, `bad-empty-final-chunk`, `bad-missing-final-flag`; Rust truncation and batch-boundary tests |
-| R-30 | `qle` tool: private temporary file, removed on failure or interruption, never moved over an existing file; interop test checks no partial output is left and nothing is overwritten |
-| R-31 | Rust test `garbage_never_panics_or_decrypts` (3,000 pseudo-random inputs). Coverage-guided fuzzing is **NOT YET** set up |
+| R-30 | `qle` tool: private temporary file, removed on failure, on a panic and on SIGINT, SIGTERM or SIGHUP, and never moved over an existing file; interop test checks no partial output is left and nothing is overwritten. If the process is killed outright (SIGKILL, SIGQUIT, power loss) a file named `.qle-tmp-…` holding partial output can remain: **NOT YET** prevented |
+| R-31 | Rust test `garbage_never_panics_or_decrypts` (3,000 pseudo-random inputs). Three coverage-guided fuzz targets in `rust/fuzz` (arbitrary files, key parsers, tampering with valid files); they have had short runs of a few minutes each with no finding, and do **NOT YET** run continuously or in CI |
 | R-35 | `zeroize` on secrets in Rust. Not verified by tooling; not possible in Python or browsers |
 | R-37 | Lock files; `cargo audit` in CI. Audit status of dependencies is unconfirmed (see `DEPENDENCIES.md`) |
-| R-38 | Vectors `ok-*-psk`, `bad-psk-*` (including a zero-padded key) |
+| R-38 | Vectors `ok-*-psk`, `bad-psk-*` (including a zero-padded key and an all-zero key) |
 
 ## 10. Unknown issues: what limits the damage
 
@@ -180,8 +183,9 @@ We cannot list what nobody has found. These measures bound the harm:
 6. **Public specification and a private reporting channel** (`SECURITY.md`).
 7. **This register is reviewed on every release** and whenever a new attack is published.
 
-Not yet in place, and needed before any "stable" label: an external audit,
-coverage-guided fuzzing, constant-time verification, and a formal analysis of the combiner.
+Not yet in place, and needed before any "stable" label: an external audit, sustained
+fuzzing (the targets exist but have only had short runs), constant-time verification,
+and a formal analysis of the combiner.
 
 ## 11. Open items and decisions
 

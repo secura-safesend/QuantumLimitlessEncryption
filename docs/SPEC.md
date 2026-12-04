@@ -65,7 +65,7 @@ There is exactly one algorithm set. Nothing is negotiated (R-22).
 | Maximum recipients | 1024 |
 | PBKDF2 iterations | minimum 600,000; default 1,000,000; maximum 10,000,000 |
 | Password | 1 to 128 bytes, none of them zero (`0x00`) |
-| Pre-shared key length | exactly 32 bytes |
+| Pre-shared key | exactly 32 uniformly random bytes; never all zero |
 | Maximum plaintext | 2^48 bytes (2^32 chunks of 65536 bytes) |
 | Signing public key | 2592 bytes |
 | Signature | 4627 bytes |
@@ -114,13 +114,16 @@ QLE1SIG_<base64url(signing_public_key)>
 QLE1SEC_<base64url(seed)>
 ```
 
-The **fingerprint** of a signing public key is the first 32 bytes of its SHA-384 hash,
-in lowercase hexadecimal. It is for people to compare and is not part of the format.
+The **fingerprint** of a public key or of a signing public key is the first 32 bytes of
+the SHA-384 hash of its binary form, in lowercase hexadecimal. It is for people to
+compare and is not part of the file format.
 
 The encoding MUST be canonical: only the 64 base64url characters, no `=` padding, no
 whitespace or other characters inside, and zero in the unused trailing bits. Readers
-MUST reject anything else. Readers MAY strip ASCII whitespace before and after the
-whole string.
+MUST first remove any run of these four characters from the start and the end of the
+whole string, and no others: space (`0x20`), tab (`0x09`), line feed (`0x0A`) and
+carriage return (`0x0D`). Readers MUST reject anything else, including other kinds of
+whitespace such as a no-break space.
 
 Implementations MUST validate a public key before use: length, leading `0x04`, point on
 the curve and not the identity (R-02), and the FIPS 203 encapsulation-key check (R-08).
@@ -192,7 +195,7 @@ The zero nonce is safe because every wrap key is used exactly once.
 ### 5.4 Header MAC and payload key
 
 ```
-prk         = HKDF-Extract(salt = psk if present else empty, ikm = file_key)   # psk: exactly 32 bytes
+prk         = HKDF-Extract(salt = psk if present else empty, ikm = file_key)   # psk: 32 random bytes
 mac_key     = HKDF-Expand(prk, "QLE1 header mac", 48)
 header_mac  = HMAC-SHA-384(mac_key, header_body)
 payload_key = HKDF-Expand(prk, "QLE1 payload" || header_mac, 32)
@@ -201,10 +204,25 @@ payload_key = HKDF-Expand(prk, "QLE1 payload" || header_mac, 32)
 The header MAC commits to the file key and to every header byte (R-20). With a
 pre-shared key, knowing the file key alone is not enough to read the payload (R-38).
 
+A pre-shared key MUST be 32 bytes from a cryptographic random generator. It is used
+directly as a key, so a guessable value gives no protection. Writers and readers MUST
+reject a pre-shared key that is all zero bytes: HKDF pads its salt with zeros, so that
+value would behave exactly like no pre-shared key.
+
+The header MAC protects the header against anyone who does **not** hold the file key.
+Every recipient, and anyone with the password, holds the file key, so they can build a
+different valid header and payload. This cannot be prevented; it is the same as their
+writing a new file. Only a signature checked against a sender the reader names
+(section 9) says who wrote the content.
+
+The pre-shared key protects the content, not the password: in password mode a guessed
+password can be confirmed from the wrapped file key alone, without the pre-shared key.
+
 ## 6. Payload
 
-The plaintext is split into chunks of 65536 bytes; the last chunk holds the remainder
-(0 to 65536 bytes). Chunk `i` (from 0) is:
+The plaintext is split into chunks of 65536 bytes; the last chunk holds what is left:
+1 to 65536 bytes, or 0 bytes only when the whole plaintext is empty. A plaintext of
+exactly 65536 × k bytes therefore has k chunks, not k + 1. Chunk `i` (from 0) is:
 
 ```
 nonce   = i as 11 bytes || final (1 byte: 0x01 for the last chunk, else 0x00)
@@ -237,7 +255,8 @@ fails; callers that need all-or-nothing behaviour MUST buffer (R-30).
 ## 8. Decryption
 
 1. Check magic, mode and flags. Check that a pre-shared key is supplied exactly when
-   the flag says one is required, and that it is 32 bytes. A recipient-mode file
+   the flag says one is required, and that it is 32 bytes and not all zero. The caller
+   supplies exactly one credential, a secret key or a password. A recipient-mode file
    opened with a password, or a password-mode file opened with a secret key, fails.
 2. Recipient mode: for each stanza, validate `eph_public`, compute `wrap_key`, and try
    to unwrap. A stanza that is invalid or does not unwrap MUST be skipped, not treated
@@ -259,8 +278,11 @@ distinctly.
 
 ## 9. Sender signature (optional)
 
-A writer who holds a secret key MAY sign the file. Signing adds one flag bit and one
-block at the end of the file; nothing else changes.
+A writer who holds a secret key MAY sign the file. Signing sets one flag bit in the
+header and adds one block at the end of the file. Because the flag is part of the
+header, the header MAC, the payload key and every chunk differ from those of an
+unsigned file: a signature is made while the file is written and cannot be added to an
+existing file.
 
 ```
 h_i           = SHA-384(plaintext of chunk i)               # an empty file has one empty chunk
@@ -275,7 +297,9 @@ signature_block = AES-256-GCM(key = sig_key, nonce = 12 zero bytes,
 
 Signing is the "pure" ML-DSA of FIPS 204 with the 4-byte context string `QLE1`, in its
 default hedged mode (fresh randomness for each signature). The zero nonce is safe
-because `sig_key` is used exactly once.
+because `sig_key` is used exactly once: a writer MUST produce exactly one signature
+block for a file key and MUST NOT sign the same header again, for example on a retry.
+A retry starts again from a new file key.
 
 To verify, a reader decrypts the block with `sig_key`, recomputes `content_root` from
 the plaintext it decrypted, and checks the signature with the public key found in the
@@ -291,7 +315,7 @@ What each part is for:
 | `content_root` is signed | A recipient knows every symmetric key in the file, so chunk tags alone would not stop them from changing the content. The signature fixes the content itself. |
 | Hash of chunk hashes | Chunks are hashed independently, so signing and verifying stay parallel like the rest of the payload. The order and number of chunks are fixed by the root. |
 | The block is encrypted | Only someone who can decrypt the file learns who signed it. To everyone else a signed file shows that it is signed, and nothing about by whom. |
-| The flag is under the header MAC | The signature cannot be stripped: clearing the flag changes the header, and the MAC fails. |
+| The flag is under the header MAC | Someone who cannot decrypt the file cannot strip the signature: clearing the flag changes the header, and the MAC fails. |
 | Context string and label | A QLE signature cannot be mistaken for an ML-DSA signature made for another purpose, or the reverse. |
 
 Limits a user needs to know:
@@ -300,8 +324,12 @@ Limits a user needs to know:
   person is outside the format: obtain signing public keys through a channel you trust,
   and compare fingerprints.
 - A reader that does not name an expected sender learns only that some key signed the
-  file. Anyone can create a key and sign. Name the sender whenever you know who it
-  should be.
+  file, or that none did. Anyone can create a key and sign. A recipient of a signed
+  file can also turn it into an unsigned file, or re-sign it with their own key, with
+  any content, because they hold the file key. Name the sender whenever you know who
+  it should be: then all of these fail.
+- A signature has no date and no counter. A genuine signed file can be delivered to the
+  same reader again later.
 - Signatures are **not deniable**. A recipient can show the decrypted block, header MAC
   and content to a third party as proof that the signer signed that content.
 - A streaming reader has already released plaintext when it reaches the signature block
@@ -329,8 +357,8 @@ Limits a user needs to know:
 [`vectors/`](../vectors) holds valid files and files that MUST be rejected, described
 in `manifest.json`. A conforming implementation:
 
-- derives the listed public keys from the listed seeds (`keys`), and the listed signing
-  public keys and fingerprints (`signing_keys`);
+- derives the listed public keys and fingerprints from the listed seeds (`keys`), and
+  the listed signing public keys and fingerprints (`signing_keys`);
 - accepts or rejects each binary public key as marked (`public_keys`);
 - accepts or rejects each text key as marked (`key_texts`);
 - decrypts every valid file to the listed SHA-256 and rejects every invalid file (`cases`).
@@ -338,4 +366,10 @@ in `manifest.json`. A conforming implementation:
   `signed_by` (the seed of the signer a successful reader must report; absent or null
   for an unsigned file). The `sig-bad-*` cases include a signature block moved between
   files, content re-encrypted by a recipient under the file's own keys, and a signature
-  re-encrypted for a new recipient. See [`VERIFY.md`](VERIFY.md).
+  re-encrypted for a new recipient. `ok-insider-removed-signature` and
+  `bad-insider-removed-signature` are the same bytes: a file from which a recipient
+  removed the sender's signature, accepted as unsigned and refused when the reader
+  names the sender.
+
+[`vectors/nist-acvp.json`](../vectors/nist-acvp.json) holds NIST's own vectors for
+ML-KEM-1024 and ML-DSA-87, to check the library underneath an implementation. See [`VERIFY.md`](VERIFY.md).

@@ -27,9 +27,20 @@ cargo test --release --locked --manifest-path rust/Cargo.toml
 cargo test --release --locked --no-default-features --manifest-path rust/Cargo.toml
 ```
 
-The Python command ends with `90/90 passed`: 66 test files, 5 key derivations and 19
+The Python command ends with `97/97 passed`: 69 test files, 5 key derivations and 23
 key-parsing cases. The Rust commands report their tests as `ok`; one test checks the
-same 90 cases. Both implementations sign and verify; 26 of the files test signatures.
+same 97 cases. Both implementations sign and verify; 28 of the files test signatures.
+
+The libraries underneath are checked against NIST's own vectors for ML-KEM-1024 and
+ML-DSA-87 (`vectors/nist-acvp.json`). The Rust tests above include them (110 checks).
+For the Python side:
+
+```bash
+python3 reference/python/verify_nist.py
+```
+
+This ends with `NIST vectors: 75/75 passed`. The Python library offers no way to run
+NIST's encapsulation and decapsulation groups, so those are covered on the Rust side only.
 
 Then check that each implementation can read what the other writes, in both modes,
 with a pre-shared key, and signed:
@@ -42,7 +53,7 @@ cargo build --release --locked --manifest-path rust/Cargo.toml
 python3 reference/python/interop_test.py rust/target/release/qle
 ```
 
-This ends with `interop: 55 checks passed`. These commands run in CI on every push
+This ends with `interop: 57 checks passed`. These commands run in CI on every push
 (`.github/workflows/verify.yml`), together with a linter, a dependency advisory scan and
 a WebAssembly build.
 
@@ -86,7 +97,10 @@ Your numbers will differ.
 ## What is not verifiable yet
 
 - **No external audit.** Nobody independent has reviewed the design or the code.
-- **No constant-time verification, coverage-guided fuzzing or formal proof yet.** Section 9
+- **Fuzzing has only just begun.** `rust/fuzz` holds three coverage-guided fuzz targets
+  with instructions. They have had runs of a few minutes each, with no finding; they do
+  not yet run continuously.
+- **No constant-time verification or formal proof yet.** Section 9
   of the register lists which rules are not yet enforced by tooling.
 - **The combiner has no published security proof.**
 - **Vectors are not reproducible byte-for-byte.** Encryption uses fresh randomness, so

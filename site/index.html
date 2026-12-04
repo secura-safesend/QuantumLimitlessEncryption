@@ -157,7 +157,7 @@
   </div>
 
   <h3>Check a flag</h3>
-  <p>Each solved file contains a flag that looks like <code>QLE{…}</code>. It is checked in your browser against a published hash. A wrong flag is not sent anywhere. A correct flag is sent to this site so the solve is recorded for everyone to see; nothing about you is stored with it.</p>
+  <p>Each solved file contains a flag that looks like <code>QLE{…}</code>. It is checked in your browser against a published hash. A wrong flag is not sent anywhere. A correct flag is sent to this site so the solve is recorded for everyone to see. Only the time of the first solve is stored, and nothing about you.</p>
   <p><strong>If a level 3 flag is ever checked here, this site will say so at the top of every page, automatically:</strong> that QLE was broken and that we lost.</p>
   <div class="row">
     <input id="flag" type="text" aria-label="Flag" spellcheck="false" autocomplete="off" placeholder="QLE{…}">
@@ -167,17 +167,17 @@
   <p id="solve-record" class="note" role="status"></p>
 
   <h3>Keeping us honest</h3>
-  <p>The SHA-256 hash of the level 3 secret key was published with the files. When the challenge ends, the key will be released so anyone can confirm it matches and decrypt the files.</p>
+  <p>The SHA-256 hash of the level 3 secret key was published with the files. When the challenge ends, recording of solves will be switched off first, and then the key will be released so anyone can confirm it matches and decrypt the files.</p>
   <pre id="commitment" class="mono">loading…</pre>
   <details><summary>SHA-256 of every challenge file</summary><pre id="file-hashes" class="mono"></pre></details>
 
   <h3>Hall of fame</h3>
-  <p>Nobody yet. Solved level 1 or 2? Open an issue on GitHub with how you did it (not the flag). Solved level 3? Please report it privately, as described in the <a href="https://github.com/secura-safesend/QuantumLimitlessEncryption/blob/main/SECURITY.md">security policy</a>.</p>
+  <p>The record above shows when each level was first solved; it stores no names. Solved level 1 or 2 and want credit? Open an issue on GitHub with how you did it (not the flag). Solved level 3? Please report how privately, as described in the <a href="https://github.com/secura-safesend/QuantumLimitlessEncryption/blob/main/SECURITY.md">security policy</a>.</p>
 </section>
 
 <section id="verify">
   <h2>Verify it yourself</h2>
-  <p>Two implementations, one in Python on OpenSSL and one in Rust, must agree on 90 test-vector checks and read each other's files. The Rust tests run twice: once with AWS-LC for bulk encryption and once with pure-Rust code only.</p>
+  <p>Two implementations, one in Python on OpenSSL and one in Rust, must agree on 97 test-vector checks and read each other's files. The Rust tests run twice: once with AWS-LC for bulk encryption and once with pure-Rust code only.</p>
   <pre class="mono">pip install -r reference/python/requirements.txt
 python3 reference/python/verify_vectors.py
 cargo test --release --locked --manifest-path rust/Cargo.toml

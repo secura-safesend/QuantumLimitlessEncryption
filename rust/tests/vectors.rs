@@ -21,6 +21,7 @@ fn all_vectors() {
         let sk = seed(seed_hex);
         assert_eq!(hex::encode(sk.public_key().as_bytes()), key["public_key"].as_str().unwrap());
         assert_eq!(sk.public_key().to_text(), key["public_key_text"].as_str().unwrap());
+        assert_eq!(sk.public_key().fingerprint(), key["fingerprint"].as_str().unwrap());
         assert_eq!(sk.to_text().as_str(), key["secret_key_text"].as_str().unwrap());
         let parsed = SecretKey::from_text(key["secret_key_text"].as_str().unwrap()).unwrap();
         assert!(parsed.public_key() == PublicKey::from_text(key["public_key_text"].as_str().unwrap()).unwrap());
@@ -41,10 +42,13 @@ fn all_vectors() {
     }
     for item in manifest["key_texts"].as_array().unwrap() {
         let text = item["text"].as_str().unwrap();
-        let ok = match text.trim() {
-            t if t.starts_with("QLE1SEC_") => SecretKey::from_text(text).is_ok(),
-            t if t.starts_with("QLE1SIG_") => SigningPublicKey::from_text(text).is_ok(),
-            _ => PublicKey::from_text(text).is_ok(),
+        // The text is passed on untouched: surrounding characters are part of the test.
+        let ok = if text.contains("QLE1SEC_") {
+            SecretKey::from_text(text).is_ok()
+        } else if text.contains("QLE1SIG_") {
+            SigningPublicKey::from_text(text).is_ok()
+        } else {
+            PublicKey::from_text(text).is_ok()
         };
         assert_eq!(ok, item["valid"].as_bool().unwrap(), "key text: {}", item["note"]);
         checked += 1;
@@ -74,7 +78,7 @@ fn all_vectors() {
         }
         checked += 1;
     }
-    assert_eq!(checked, 90);
+    assert_eq!(checked, 97);
 }
 
 #[test]

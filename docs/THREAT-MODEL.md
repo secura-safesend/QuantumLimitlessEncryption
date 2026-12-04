@@ -11,7 +11,7 @@ drive, an email, a USB stick, a network.
 | Goal | Meaning |
 |---|---|
 | Confidentiality | Without a recipient's secret key (or the password), the file reveals nothing about its content except its length. |
-| Integrity | Any change to the file, including truncation, reordering or appended data, makes decryption fail. |
+| Integrity | Any change to the file by someone who cannot decrypt it, including truncation, reordering or appended data, makes decryption fail. |
 | Harvest-now, decrypt-later resistance | A file recorded today stays confidential against a future quantum computer, as long as ML-KEM-1024 holds. |
 | Hedged key exchange | Confidentiality holds if **either** ML-KEM-1024 **or** P-384 ECDH is unbroken. |
 | Key commitment | A file cannot be crafted to decrypt to different contents under different keys (R-20). |
@@ -36,6 +36,8 @@ The attacker can:
 | A compromised device | Malware on the machine that encrypts or decrypts sees the plaintext and the keys. No file format can prevent this. |
 | A stolen secret key | It decrypts every file ever sent to it; QLE has no forward secrecy (R-33). Protect key files and rotate keys. |
 | Unsigned files | Anyone with your public key can encrypt a file to you. An unsigned file proves nothing about who sent it (R-32). |
+| Changes by another recipient | Everyone who can decrypt a file can also build a different one that opens with the same keys: other content, fewer or more recipients, or with a signature removed. If you need to know who wrote what you received, the file must be signed **and** you must name the sender when decrypting. |
+| Replay | A genuine file, signed or not, can be delivered to you again later. Nothing in the format carries a date. |
 | Signed by whom? | A signature proves which key signed, not which person. If you do not tell the reader which sender to expect, any key will do, including an attacker's (R-45). Get signing keys through a channel you trust. |
 | Deniability | A signature is lasting proof. A recipient can show others that the signer signed the content. |
 | A break of ML-DSA-87 | Signatures use one algorithm. If it is broken, signatures can be forged; file contents stay confidential. |
@@ -53,13 +55,14 @@ The attacker can:
 QLE's guarantees hold only if all of these are true:
 
 1. The operating system's random generator is sound (R-11).
-2. At least one of ML-KEM-1024 and P-384 ECDH is secure, **or** a pre-shared key is used
-   and stays secret (R-01, R-38).
+2. At least one of ML-KEM-1024 and P-384 ECDH is secure, **or** a pre-shared key is used,
+   was generated randomly and stays secret (R-01, R-38).
 3. AES-256-GCM, HMAC-SHA-384, HKDF-SHA-384 and SHA-384 are secure. For signatures,
    ML-DSA-87 is secure.
 4. The implementation and its libraries are correct and constant-time.
 5. The recipient's public key really belongs to the intended recipient. QLE has no
-   public-key infrastructure; you must obtain keys through a channel you trust. The
+   public-key infrastructure; you must obtain keys through a channel you trust, for
+   example by comparing fingerprints in person or by phone. The
    same holds for a sender's signing public key.
 6. The devices that encrypt and decrypt are not compromised.
 

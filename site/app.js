@@ -208,22 +208,33 @@ const PART_NAMES = {
 };
 const day = (iso) => new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
 function showSolves(state) {
-  if (!state || typeof state.solved !== "object") return;
   const solved = Object.keys(PART_NAMES).filter((key) => state.solved[key]);
-  const easy = solved.filter((key) => !key.startsWith("level3"));
-  $("solve-record").textContent = easy.length
-    ? "First solved: " + easy.map((key) => `${PART_NAMES[key]} on ${day(state.solved[key].solved_at)}`).join("; ") + "."
-    : "";
+  const list = solved.map((key) => `${PART_NAMES[key]} on ${day(state.solved[key].solved_at)}`).join("; ");
+  $("solve-record").textContent =
+    (solved.length ? `First solved: ${list}.` : "Nobody has solved a level yet.") +
+    (state.closed ? " The challenge is closed: new solves are no longer recorded." : "");
   if (state.broken) {
     $("broken-date").textContent = day(state.broken_at) + " (UTC)";
     $("broken-parts").textContent = solved.filter((key) => key.startsWith("level3")).map((key) => PART_NAMES[key]).join(" and ");
     $("broken").hidden = false;
   }
 }
-fetch("/api/challenge")
-  .then((response) => (response.ok ? response.json() : null))
+// The record lives on the server. If it cannot be read, say so: silence must
+// never be mistaken for "nothing has been solved".
+async function challengeRecord(flag) {
+  const response = await fetch("/api/challenge", flag
+    ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ flag }) }
+    : undefined);
+  if (!response.ok) throw new Error("record unavailable");
+  const state = await response.json();
+  if (typeof state.solved !== "object" || state.solved === null) throw new Error("record unavailable");
+  return state;
+}
+challengeRecord()
   .then(showSolves)
-  .catch(() => {});
+  .catch(() => {
+    $("solve-record").textContent = "The public record of solves could not be loaded just now, so this page cannot say whether any level has been solved.";
+  });
 
 const manifest = fetch("./challenge/challenge.json").then((r) => r.json());
 manifest
@@ -237,6 +248,17 @@ manifest
     $("commitment").textContent = "(could not load challenge.json)";
   });
 
+async function recordSolve(flag) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await challengeRecord(flag);
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+    }
+  }
+  return null;
+}
+
 $("check-flag").addEventListener("click", () =>
   busy($("check-flag"), "flag-status", "Checking…", async () => {
     const flag = $("flag").value.trim();
@@ -244,26 +266,32 @@ $("check-flag").addEventListener("click", () =>
     const digest = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(flag))));
     const m = await manifest;
     const names = { flag_sha256: "", message_flag_sha256: " (message)", image_flag_sha256: " (image)" };
+    let found = null;
     for (const level of m.levels) {
       for (const [field, label] of Object.entries(names)) {
-        if (level[field] === digest) {
-          const extra = level.level === 3 ? " You have broken QLE itself. This site now says so publicly. Please tell us how, privately (see SECURITY.md)." : "";
-          status("flag-status", `Correct: that is the level ${level.level} flag${label}.${extra}`, "good");
-          // Record the solve for everyone to see. Only a correct flag is ever sent.
-          try {
-            const response = await fetch("/api/challenge", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ flag }),
-            });
-            if (response.ok) showSolves(await response.json());
-          } catch {
-            // No server (for example a local preview): the check above still stands.
-          }
-          return;
-        }
+        if (level[field] === digest) found = { level: level.level, label };
       }
     }
-    status("flag-status", "That is not one of the flags.", "bad");
+    if (!found) {
+      status("flag-status", "That is not one of the flags.", "bad");
+      return;
+    }
+    // Only a correct flag is ever sent. Say it is public only once the server confirms.
+    const correct = `Correct: that is the level ${found.level} flag${found.label}.`;
+    status("flag-status", `${correct} Recording the solve…`);
+    const state = await recordSolve(flag);
+    const report = found.level === 3 ? " Please tell us how you did it, privately (see SECURITY.md)." : "";
+    if (!state) {
+      status("flag-status", `${correct} But the solve could NOT be recorded: the server did not answer. Please try again later, or report it to us directly (see SECURITY.md).`, "bad");
+      return;
+    }
+    showSolves(state);
+    if (state.recorded) {
+      const extra = found.level === 3 ? " You have broken QLE itself, and this site now says so publicly." : " The solve is on the public record.";
+      status("flag-status", correct + extra + report, "good");
+    } else {
+      const why = state.closed ? "the challenge is closed" : "this copy of the site does not keep the record";
+      status("flag-status", `${correct} It was not recorded, because ${why}.${report}`, "good");
+    }
   }),
 );

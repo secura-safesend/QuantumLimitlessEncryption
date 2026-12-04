@@ -15,7 +15,8 @@ for seed_hex, key in manifest["keys"].items():
     seed = bytes.fromhex(seed_hex)
     ok = (qle.public_key(seed).hex() == key["public_key"]
           and qle.encode_public(qle.public_key(seed)) == key["public_key_text"]
-          and qle.decode_secret(key["secret_key_text"]) == seed)
+          and qle.decode_secret(key["secret_key_text"]) == seed
+          and qle.fingerprint(qle.public_key(seed)) == key["fingerprint"])
     failed += not ok
     print(("PASS" if ok else "FAIL"), "keygen", seed_hex[:16])
 
@@ -38,10 +39,11 @@ for item in manifest["public_keys"]:
     print(("PASS" if got == item["valid"] else "FAIL"), "public key:", item["note"])
 
 for item in manifest["key_texts"]:
-    text = item["text"].strip()
+    text = item["text"]  # passed on untouched: surrounding characters are part of the test
+    kind = next((p for p in (qle.PUB_PREFIX, qle.SIG_PREFIX) if p in text), None)
     try:
         decode = {qle.PUB_PREFIX: qle.decode_public, qle.SIG_PREFIX: qle.decode_signing_public}
-        decode.get(text[:8], qle.decode_secret)(text)
+        decode.get(kind, qle.decode_secret)(text)
         got = True
     except ValueError:
         got = False

@@ -88,6 +88,25 @@ with tempfile.TemporaryDirectory() as d:
     assert (d / "pw2.out").read_bytes() == msg
     checks += 2
 
+    # A password that is not Unicode-normalised (here "e" + combining accent) is
+    # valid in the format. The tool normalises what it is given, so it must also
+    # try the exact bytes.
+    raw = b"cafe\xcc\x81 au lait 12345"
+    (d / "nfd.qle").write_bytes(qle.encrypt(msg, password=raw, iterations=qle.PBKDF2_MIN))
+    (d / "nfdpw").write_bytes(raw + b"\n")
+    run("decrypt", "--password-file", d / "nfdpw", d / "nfd.qle", d / "nfd.out")
+    assert (d / "nfd.out").read_bytes() == msg
+    # An all-zero pre-shared key is refused by both, when writing.
+    (d / "zeropsk").write_bytes(bytes(32))
+    run("encrypt", "-r", rust_pub, "--psk-file", d / "zeropsk", d / "pin", d / "zero.qle", ok=False)
+    assert not (d / "zero.qle").exists()
+    try:
+        qle.encrypt(msg, recipients=[qle.public_key(rust_seed)], psk=bytes(32))
+        raise AssertionError("all-zero pre-shared key accepted")
+    except ValueError:
+        pass
+    checks += 2
+
     # A failed decryption must leave no output file behind.
     run("decrypt", "--password-file", d / "wrongpw", d / "pw2.qle", d / "bad.out", ok=False)
     bad = bytearray((d / "r300000False.qle").read_bytes())

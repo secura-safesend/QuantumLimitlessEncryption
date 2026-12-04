@@ -83,7 +83,12 @@ fn run(args: &[String]) -> Res<()> {
     match command.as_str() {
         "-V" | "--version" => say(&format!("qle {} (format QLE1)", env!("CARGO_PKG_VERSION"))),
         "keygen" => keygen(one_path(rest)?),
-        "pub" => say(&read_secret(one_path(rest)?)?.public_key().to_text()),
+        "pub" => {
+            let key = read_secret(one_path(rest)?)?.public_key();
+            say(&key.to_text())?;
+            note(&format!("fingerprint: {}", key.fingerprint()));
+            Ok(())
+        }
         "sigpub" => {
             let key = read_secret(one_path(rest)?)?.signing_public_key();
             say(&key.to_text())?;
@@ -113,7 +118,9 @@ fn keygen(path: &str) -> Res<()> {
     let secret = SecretKey::generate().map_err(text)?;
     let mut file = private_new_file().open(path).map_err(|e| format!("{path}: {e}"))?;
     writeln!(file, "{}", secret.to_text().as_str()).map_err(|e| format!("{path}: {e}"))?;
-    say(&secret.public_key().to_text())
+    say(&secret.public_key().to_text())?;
+    note(&format!("fingerprint: {}", secret.public_key().fingerprint()));
+    Ok(())
 }
 
 /// Options for a file that must not exist yet and that only the owner may read.
@@ -265,6 +272,9 @@ fn parse(args: &[String]) -> Res<Options> {
                 let psk = Zeroizing::new(fs::read(&path).map_err(|e| format!("{path}: {e}"))?);
                 if psk.len() != qle::PSK_LEN {
                     return Err(format!("{path}: a pre-shared key file must hold exactly {} bytes, but has {}", qle::PSK_LEN, psk.len()));
+                }
+                if psk.iter().all(|&b| b == 0) {
+                    return Err(format!("{path}: a pre-shared key must be random, but this one is all zero bytes"));
                 }
                 once(&mut o.psk, psk, name)?;
             }

@@ -20,6 +20,7 @@ jobs:
           python-version: "3.13"
       - run: pip install -r reference/python/requirements.txt
       - run: python3 reference/python/verify_vectors.py
+      - run: python3 reference/python/verify_nist.py
   rust-and-interop:
     runs-on: ubuntu-latest
     steps:

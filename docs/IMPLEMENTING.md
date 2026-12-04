@@ -52,6 +52,9 @@ make it one; see "Standards status" in the specification.
 - [ ] Fresh file key, ephemeral key, encapsulation and salt for every file; never caller-supplied.
 - [ ] Secrets wiped from memory where the language allows.
 - [ ] Passwords and pre-shared keys checked: 1 to 128 bytes with no zero byte; exactly 32 bytes.
+- [ ] Exactly one credential (secret key or password) is accepted per call.
+- [ ] A plaintext of exactly 65536 × k bytes gives k chunks; no empty chunk is added.
+- [ ] One signature block per file key: a retry starts from a new file key.
 - [ ] Key text decoding is strict: canonical unpadded base64url only.
 - [ ] An invalid stanza is skipped, not fatal.
 - [ ] Output files are created privately and never overwrite an existing file.
@@ -59,7 +62,9 @@ make it one; see "Standards status" in the specification.
 - [ ] With an expected sender: unsigned files and files signed by any other key fail.
 - [ ] Without an expected sender: the caller is told who signed, or that nobody did.
 - [ ] Signing uses the hedged (randomised) mode with the context string `QLE1`.
-- [ ] All 90 vector checks pass in your CI.
+- [ ] An all-zero pre-shared key is refused when writing and when reading.
+- [ ] Around key text, only space, tab, line feed and carriage return are removed.
+- [ ] All 97 vector checks pass in your CI, and your library passes `vectors/nist-acvp.json`.
 
 ## API shape we recommend
 
