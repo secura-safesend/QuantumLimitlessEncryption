@@ -913,3 +913,48 @@ pub fn decrypt_verified(
         _ => Ok(Some(signer)),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Rule R-17: at most 2^32 chunks. A real file that large is 256 TiB, so the
+    /// limit is tested at the batch level by starting just below it.
+    #[test]
+    fn chunk_count_limit() {
+        let cipher = ChunkCipher::new(&[1u8; 32]);
+        let (mut sealed, mut plain) = (Vec::new(), Vec::new());
+        let two = vec![0u8; CHUNK + 1];
+        assert_eq!(seal_batch(&cipher, MAX_CHUNKS - 2, true, &two, &mut sealed, 1).unwrap(), MAX_CHUNKS);
+        assert_eq!(open_batch(&cipher, MAX_CHUNKS - 2, true, &sealed, &mut plain, 1).unwrap(), MAX_CHUNKS);
+        assert!(plain == two);
+        assert!(seal_batch(&cipher, MAX_CHUNKS - 1, true, &two, &mut sealed, 1).is_err());
+        assert!(matches!(open_batch(&cipher, MAX_CHUNKS - 1, true, &sealed, &mut plain, 1), Err(Error::DecryptionFailed)));
+        assert!(plain.is_empty());
+    }
+
+    /// The reader that keeps back a signed file's last bytes, with every read size.
+    #[test]
+    fn holdback_keeps_exactly_the_tail() {
+        let data: Vec<u8> = (0..1000u32).map(|i| i as u8).collect();
+        for hold in [0usize, 1, 7, 999, 1000, 1001] {
+            for step in [1usize, 2, 3, 64, 999, 1000, 5000] {
+                let mut source = &data[..];
+                let mut reader = Holdback { inner: &mut source, hold, pending: Vec::new(), done: false };
+                let (mut passed, mut buf) = (Vec::new(), vec![0u8; step]);
+                loop {
+                    let n = reader.read(&mut buf).unwrap();
+                    if n == 0 {
+                        break;
+                    }
+                    passed.extend_from_slice(&buf[..n]);
+                }
+                let split = data.len().saturating_sub(hold);
+                assert_eq!(passed, &data[..split], "hold {hold} step {step}");
+                if hold > 0 {
+                    assert_eq!(reader.pending, &data[split..], "hold {hold} step {step}");
+                }
+            }
+        }
+    }
+}
