@@ -4,3 +4,4 @@ __pycache__/
 *.key
 /*.qle
 *.qle-tmp-*
+node_modules/

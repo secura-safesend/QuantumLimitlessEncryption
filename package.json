@@ -1,0 +1,12 @@
+{
+  "name": "qle-site",
+  "private": true,
+  "description": "Dependencies of the website's one server function (netlify/functions). The site itself is static.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/challenge_function_test.mjs"
+  },
+  "dependencies": {
+    "@netlify/blobs": "11.1.12"
+  }
+}

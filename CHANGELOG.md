@@ -20,12 +20,19 @@ Once the format is declared stable, any incompatible change will use a new magic
 - Pre-shared keys are exactly 32 bytes. Passwords are 1 to 128 bytes with no zero byte.
 - Text key encodings must be canonical unpadded base64url.
 - An invalid recipient stanza is skipped, not fatal.
+- Optional sender signatures: ML-DSA-87 over the header MAC and a hash of the content,
+  stored encrypted at the end of the file. Flag bit `0x02` marks a signed file. New
+  `QLE1SIG_` text form for signing public keys. Unsigned files are unchanged, and files
+  written before this change still decrypt.
 
 ### Implementations
 - Python reference implementation and test-vector generator.
 - Rust library and `qle` command-line tool with streaming, multi-threaded chunk
   processing and an optional AWS-LC backend for bulk AES-GCM.
-- WebAssembly bindings and demo website.
+- WebAssembly bindings and demo website. The site records solved challenge levels on
+  the server and automatically announces a level 3 solve to every visitor.
+- `qle encrypt --sign`, `qle decrypt --from` and `qle sigpub`; `encrypt_signed` and
+  `decrypt_verified` in the Rust library; `signer=` and `decrypt_verified` in Python.
 
 ### Fixed after internal review
 - `qle` wrote decrypted output through a world-readable temporary file with a

@@ -39,6 +39,8 @@ jobs:
       - run: cargo build --release --locked --manifest-path rust/Cargo.toml
       - run: python3 reference/python/interop_test.py rust/target/release/qle
       - run: python3 tests/e2e.py rust/target/release/qle
+      - name: Challenge function logic
+        run: node --test tests/challenge_function_test.mjs
   wasm-build:
     runs-on: ubuntu-latest
     steps:

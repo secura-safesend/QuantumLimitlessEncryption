@@ -1,6 +1,6 @@
 //! Checks the library against every file in ../vectors, and round-trips.
 
-use qle::{Lock, PublicKey, SecretKey, Unlock};
+use qle::{Lock, PublicKey, SecretKey, SigningPublicKey, Unlock};
 use sha2::{Digest, Sha256};
 
 fn vectors_dir() -> String {
@@ -26,6 +26,14 @@ fn all_vectors() {
         assert!(parsed.public_key() == PublicKey::from_text(key["public_key_text"].as_str().unwrap()).unwrap());
         checked += 1;
     }
+    for (seed_hex, key) in manifest["signing_keys"].as_object().unwrap() {
+        let public = seed(seed_hex).signing_public_key();
+        assert_eq!(hex::encode(public.as_bytes()), key["public_key"].as_str().unwrap());
+        assert_eq!(public.to_text(), key["public_key_text"].as_str().unwrap());
+        assert_eq!(public.fingerprint(), key["fingerprint"].as_str().unwrap());
+        assert!(SigningPublicKey::from_text(key["public_key_text"].as_str().unwrap()).unwrap() == public);
+        checked += 1;
+    }
     for item in manifest["public_keys"].as_array().unwrap() {
         let bytes = hex::decode(item["public_key"].as_str().unwrap()).unwrap();
         assert_eq!(PublicKey::from_bytes(&bytes).is_ok(), item["valid"].as_bool().unwrap(), "public key: {}", item["note"]);
@@ -33,7 +41,11 @@ fn all_vectors() {
     }
     for item in manifest["key_texts"].as_array().unwrap() {
         let text = item["text"].as_str().unwrap();
-        let ok = if text.trim().starts_with("QLE1SEC_") { SecretKey::from_text(text).is_ok() } else { PublicKey::from_text(text).is_ok() };
+        let ok = match text.trim() {
+            t if t.starts_with("QLE1SEC_") => SecretKey::from_text(text).is_ok(),
+            t if t.starts_with("QLE1SIG_") => SigningPublicKey::from_text(text).is_ok(),
+            _ => PublicKey::from_text(text).is_ok(),
+        };
         assert_eq!(ok, item["valid"].as_bool().unwrap(), "key text: {}", item["note"]);
         checked += 1;
     }
@@ -49,9 +61,12 @@ fn all_vectors() {
             _ => panic!("{name}: no credential"),
         };
         let mut plain = Vec::new();
-        let result = qle::decrypt(&mut &data[..], &mut plain, &unlock, psk.as_deref());
+        let signer = |field: &str| case[field].as_str().map(|s| seed(s).signing_public_key());
+        let expected = signer("expect_sender");
+        let result = qle::decrypt_verified(&mut &data[..], &mut plain, &unlock, psk.as_deref(), expected.as_ref());
         if case["valid"].as_bool().unwrap() {
-            result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let signed_by = result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(signed_by == signer("signed_by"), "{name}: wrong signer reported");
             assert_eq!(plain.len() as u64, case["plaintext_len"].as_u64().unwrap(), "{name}");
             assert_eq!(hex::encode(Sha256::digest(&plain)), case["plaintext_sha256"].as_str().unwrap(), "{name}");
         } else {
@@ -59,7 +74,7 @@ fn all_vectors() {
         }
         checked += 1;
     }
-    assert_eq!(checked, 58);
+    assert_eq!(checked, 90);
 }
 
 #[test]

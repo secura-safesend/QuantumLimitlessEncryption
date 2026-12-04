@@ -81,6 +81,7 @@ $("reveal").addEventListener("click", () => {
 
 // ---- Encrypt -------------------------------------------------------------------
 let sealed = null;
+let signedNote = "";
 async function plaintextInput() {
   const file = $("file-input").files[0];
   if (file) {
@@ -96,12 +97,19 @@ $("encrypt").addEventListener("click", () =>
     sealed = null;
     $("cipher-box").hidden = true;
     $("download-sealed").hidden = true;
+    signedNote = "";
     const { data, name } = await plaintextInput();
     const started = performance.now();
     if (mode === "key") {
       const publicKey = $("public-key").value.trim();
       if (!publicKey) throw new Error("Generate a key pair or paste a public key first.");
-      sealed = await call("encryptRecipient", { data, publicKey });
+      let signer = null;
+      if ($("sign").checked) {
+        signer = $("secret-key").value.trim();
+        if (!signer) throw new Error("Signing needs your secret key. Generate a key pair or paste one, or untick the box.");
+      }
+      sealed = await call("encryptRecipient", { data, publicKey, signer });
+      signedNote = signer ? " Signed with your key." : "";
     } else {
       const password = $("password").value.normalize("NFC");
       if (!password) throw new Error("Enter a password first.");
@@ -113,7 +121,7 @@ $("encrypt").addEventListener("click", () =>
     offerDownload("download-sealed", sealed, name + ".qle");
     status(
       "encrypt-status",
-      `Encrypted ${bytesLabel(data.length)} into ${bytesLabel(sealed.length)} in ${ms.toFixed(0)} ms. No data was sent anywhere.`,
+      `Encrypted ${bytesLabel(data.length)} into ${bytesLabel(sealed.length)} in ${ms.toFixed(0)} ms.${signedNote} No data was sent anywhere.`,
       "good",
     );
   }),
@@ -155,16 +163,23 @@ $("decrypt").addEventListener("click", () =>
     const file = $("sealed-input").files[0];
     const data = file ? new Uint8Array(await file.arrayBuffer()) : sealed;
     if (!data) throw new Error("Encrypt something above, or choose a .qle file.");
-    let plain;
+    let result;
+    let mine = null;
     if (mode === "key") {
       const secret = $("secret-key").value.trim();
       if (!secret) throw new Error("A secret key is needed to decrypt.");
-      plain = await call("decryptSecret", { data, secret });
+      result = await call("decryptSecret", { data, secret });
+      mine = await call("signingFingerprint", { secret });
     } else {
-      plain = await call("decryptPassword", { data, password: $("password").value.normalize("NFC") });
+      result = await call("decryptPassword", { data, password: $("password").value.normalize("NFC") });
     }
-    showPlaintext(plain);
-    status("decrypt-status", `Decrypted and verified ${bytesLabel(plain.length)}.`, "good");
+    showPlaintext(result.data);
+    const who = !result.signer
+      ? "Not signed: nothing proves who sent it."
+      : result.signer === mine
+        ? "Signature valid: signed by the secret key above."
+        : `Signature valid: signed by a key with fingerprint ${result.signer}. Check that fingerprint with the sender.`;
+    status("decrypt-status", `Decrypted and verified ${bytesLabel(result.data.length)}. ${who}`, "good");
   }),
 );
 
@@ -184,6 +199,32 @@ $("benchmark").addEventListener("click", () =>
 );
 
 // ---- Challenge -----------------------------------------------------------------
+// What has been solved is public. If level 3 has been, say so at the top of the page.
+const PART_NAMES = {
+  level1: "Level 1",
+  level2: "Level 2",
+  "level3-message": "the level 3 message",
+  "level3-image": "the level 3 image",
+};
+const day = (iso) => new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
+function showSolves(state) {
+  if (!state || typeof state.solved !== "object") return;
+  const solved = Object.keys(PART_NAMES).filter((key) => state.solved[key]);
+  const easy = solved.filter((key) => !key.startsWith("level3"));
+  $("solve-record").textContent = easy.length
+    ? "First solved: " + easy.map((key) => `${PART_NAMES[key]} on ${day(state.solved[key].solved_at)}`).join("; ") + "."
+    : "";
+  if (state.broken) {
+    $("broken-date").textContent = day(state.broken_at) + " (UTC)";
+    $("broken-parts").textContent = solved.filter((key) => key.startsWith("level3")).map((key) => PART_NAMES[key]).join(" and ");
+    $("broken").hidden = false;
+  }
+}
+fetch("/api/challenge")
+  .then((response) => (response.ok ? response.json() : null))
+  .then(showSolves)
+  .catch(() => {});
+
 const manifest = fetch("./challenge/challenge.json").then((r) => r.json());
 manifest
   .then((m) => {
@@ -206,8 +247,19 @@ $("check-flag").addEventListener("click", () =>
     for (const level of m.levels) {
       for (const [field, label] of Object.entries(names)) {
         if (level[field] === digest) {
-          const extra = level.level === 3 ? " You have broken QLE itself: please report it privately (see SECURITY.md)." : "";
+          const extra = level.level === 3 ? " You have broken QLE itself. This site now says so publicly. Please tell us how, privately (see SECURITY.md)." : "";
           status("flag-status", `Correct: that is the level ${level.level} flag${label}.${extra}`, "good");
+          // Record the solve for everyone to see. Only a correct flag is ever sent.
+          try {
+            const response = await fetch("/api/challenge", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ flag }),
+            });
+            if (response.ok) showSolves(await response.json());
+          } catch {
+            // No server (for example a local preview): the check above still stands.
+          }
           return;
         }
       }

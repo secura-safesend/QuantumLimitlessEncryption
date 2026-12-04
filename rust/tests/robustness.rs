@@ -112,3 +112,76 @@ fn batch_boundaries_round_trip() {
         assert!(open(&file[..file.len() - last_chunk], &unlock).is_err());
     }
 }
+
+fn signed_for(sk: &SecretKey, signer: &SecretKey, msg: &[u8]) -> Vec<u8> {
+    let mut file = Vec::new();
+    qle::encrypt_signed(&mut &msg[..], &mut file, &Lock::Recipients(&[sk.public_key()]), None, signer).unwrap();
+    file
+}
+
+fn open_from(file: &[u8], sk: &SecretKey, sender: &SecretKey) -> Result<Vec<u8>, qle::Error> {
+    let mut plain = Vec::new();
+    let expected = sender.signing_public_key();
+    qle::decrypt_verified(&mut &file[..], &mut plain, &Unlock::SecretKey(sk), None, Some(&expected)).map(|_| plain)
+}
+
+#[test]
+fn signed_file_tampering_is_rejected() {
+    let (sk, signer, other) = (SecretKey::generate().unwrap(), SecretKey::generate().unwrap(), SecretKey::generate().unwrap());
+    let file = signed_for(&sk, &signer, b"signed tamper test");
+    let unlock = Unlock::SecretKey(&sk);
+    assert_eq!(open_from(&file, &sk, &signer).unwrap(), b"signed tamper test");
+    assert!(open_from(&file, &sk, &other).is_err());
+    assert!(open_from(&sealed_for(&sk, b"unsigned"), &sk, &signer).is_err());
+    // One bit in every byte of the payload and signature block, and every header byte.
+    for i in 0..file.len() {
+        let mut bad = file.clone();
+        bad[i] ^= 1 << (i % 8);
+        assert!(matches!(open(&bad, &unlock), Err(qle::Error::DecryptionFailed)), "flip at byte {i} accepted");
+    }
+    // Every truncation inside the payload and block, and extensions.
+    for len in (8 + 1713 + 48..file.len()).chain([0, 6, 100]) {
+        assert!(open(&file[..len], &unlock).is_err(), "truncation to {len} accepted");
+    }
+    let mut longer = file.clone();
+    longer.push(0);
+    assert!(open(&longer, &unlock).is_err());
+    // A signature block moved to another file from the same signer to the same reader.
+    let second = signed_for(&sk, &signer, b"signed tamper test");
+    let block = file.len() - 7235;
+    let mixed = [&second[..block], &file[block..]].concat();
+    assert!(open(&mixed, &unlock).is_err());
+}
+
+#[test]
+fn signed_batch_boundaries_round_trip() {
+    let (sk, signer) = (SecretKey::generate().unwrap(), SecretKey::generate().unwrap());
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(16);
+    let batch = threads * 16 * qle::CHUNK;
+    let mut rng = XorShift(7);
+    for len in [0, 1, 7234, 7235, 7236, qle::CHUNK - 1, qle::CHUNK, qle::CHUNK + 1, batch - 7235, batch - 1, batch, batch + 1, 2 * batch, 2 * batch + 7235] {
+        let msg: Vec<u8> = (0..len).map(|_| rng.next() as u8).collect();
+        let file = signed_for(&sk, &signer, &msg);
+        assert_eq!(file.len(), 8 + 1713 + 48 + len + 16 * len.div_ceil(qle::CHUNK).max(1) + 7235);
+        assert!(open_from(&file, &sk, &signer).unwrap() == msg, "length {len}");
+        let mut bad = file.clone();
+        let at = file.len() - 7235 - 1;
+        bad[at] ^= 1;
+        assert!(open_from(&bad, &sk, &signer).is_err());
+    }
+    // A reader that returns one byte at a time must give the same result.
+    struct Trickle<'a>(&'a [u8]);
+    impl std::io::Read for Trickle<'_> {
+        fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.0.len().min(out.len()).min(1);
+            out[..n].copy_from_slice(&self.0[..n]);
+            self.0 = &self.0[n..];
+            Ok(n)
+        }
+    }
+    let msg = vec![9u8; 70_000];
+    let file = signed_for(&sk, &signer, &msg);
+    let mut plain = Vec::new();
+    let who = qle::decrypt_verified(&mut Trickle(&file), &mut plain, &Unlock::SecretKey(&sk), None, None).unwrap();
+    assert!(plain == msg && who == Some(signer.signing_public_key()));
+}

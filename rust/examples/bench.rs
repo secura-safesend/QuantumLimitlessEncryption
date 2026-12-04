@@ -31,6 +31,13 @@ fn main() {
         qle::decrypt(&mut &sealed[..], &mut sink, &qle::Unlock::SecretKey(&secret), None).unwrap();
         let dec = t.elapsed().as_secs_f64();
         assert_eq!(sink.0, size as u64);
+        let mut sink = Count(0);
+        let t = Instant::now();
+        qle::encrypt_signed(&mut &data[..], &mut sink, &qle::Lock::Recipients(&recipients), None, &secret).unwrap();
+        let signed = t.elapsed().as_secs_f64();
+        if round == 1 {
+            println!("encrypt and sign {:.0} MiB/s", 1024.0 / signed);
+        }
         if round == 1 {
             println!("encrypt {:.0} MiB/s, decrypt {:.0} MiB/s (1 GiB in memory)", 1024.0 / enc, 1024.0 / dec);
         }

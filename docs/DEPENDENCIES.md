@@ -9,6 +9,7 @@ any of them**; treat every entry as unaudited until a report is cited here.
 | Crate | Used for | Notes |
 |---|---|---|
 | `ml-kem` (RustCrypto) | ML-KEM-1024 | Pure Rust. Audit status unconfirmed |
+| `ml-dsa` (RustCrypto) | ML-DSA-87 sender signatures | Pure Rust, version 0.1. Young; audit status unconfirmed |
 | `p384` (RustCrypto) | ECDH on P-384, point validation | Pure Rust. Audit status unconfirmed |
 | `aws-lc-rs` | AES-256-GCM for payload chunks (default `fast-aes` feature, native only) | Rust wrapper around AWS-LC (C and assembly). A FIPS-validated build of AWS-LC exists, but QLE does not use or claim it |
 | `aes-gcm` (RustCrypto) | AES-256-GCM for the file-key wrap; payload chunks without `fast-aes` and in WebAssembly | Pure Rust. Audit status unconfirmed |
@@ -26,7 +27,7 @@ The full, pinned dependency set is in `rust/Cargo.lock` and `wasm/Cargo.lock`.
 
 | Package | Used for | Notes |
 |---|---|---|
-| `cryptography` (version 50 or later) | ML-KEM-1024, P-384, AES-256-GCM, through OpenSSL | The version is a floor, not a pin |
+| `cryptography` (version 50 or later) | ML-KEM-1024, ML-DSA-87, P-384, AES-256-GCM, through OpenSSL | The version is a floor, not a pin |
 | Python standard library `hashlib`, `hmac` | SHA-384, HMAC, PBKDF2 (OpenSSL underneath) | |
 
 The Python reference is written for readability. Python cannot guarantee constant-time

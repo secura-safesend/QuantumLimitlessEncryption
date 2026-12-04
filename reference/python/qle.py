@@ -16,7 +16,8 @@ import sys
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec, mlkem
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric import ec, mldsa, mlkem
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 # ---- Constants (SPEC section 2) -------------------------------------------
@@ -24,6 +25,7 @@ MAGIC = b"QLE1"
 MODE_RECIPIENT = 0x01
 MODE_PASSWORD = 0x02
 FLAG_PSK = 0x01
+FLAG_SIGNED = 0x02
 CHUNK = 65536
 TAG = 16
 MAX_CHUNKS = 2**32
@@ -44,6 +46,11 @@ PASSWORD_MAX = 128
 P384_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFC7634D81F4372DDF581A0DB248B0A77AECEC196ACCC52973
 PUB_PREFIX = "QLE1PUB_"
 SEC_PREFIX = "QLE1SEC_"
+SIG_PREFIX = "QLE1SIG_"
+SIG_PK_LEN = 2592       # ML-DSA-87 public key
+SIG_LEN = 4627          # ML-DSA-87 signature
+SIG_BLOCK_LEN = SIG_PK_LEN + SIG_LEN + TAG  # 7235
+SIG_CONTEXT = b"QLE1"
 
 
 class QLEError(Exception):
@@ -90,6 +97,38 @@ def public_key(seed: bytes) -> bytes:
     """32-byte seed -> 1665-byte public key (P-384 point || ML-KEM-1024 key)."""
     ec_sk, kem_sk = derive_keypair(seed)
     return ec_public_bytes(ec_sk.public_key()) + kem_sk.public_key().public_bytes_raw()
+
+
+def signing_key(seed: bytes):
+    """32-byte seed -> ML-DSA-87 private key (SPEC section 3)."""
+    if len(seed) != 32:
+        raise ValueError("seed must be 32 bytes")
+    return mldsa.MLDSA87PrivateKey.from_seed_bytes(hkdf(seed, b"", b"QLE1 signing keygen", 32))
+
+
+def signing_public_key(seed: bytes) -> bytes:
+    """32-byte seed -> 2592-byte ML-DSA-87 public key."""
+    return signing_key(seed).public_key().public_bytes_raw()
+
+
+def signing_fingerprint(pub: bytes) -> str:
+    """A short name for a signing key: 32 bytes of its SHA-384 hash, in hex."""
+    return hashlib.sha384(pub).digest()[:32].hex()
+
+
+def encode_signing_public(pub: bytes) -> str:
+    return SIG_PREFIX + _b64(pub)
+
+
+def decode_signing_public(text: str) -> bytes:
+    text = text.strip()
+    if not text.startswith(SIG_PREFIX):
+        raise ValueError("not a QLE signing public key")
+    pub = _unb64(text[len(SIG_PREFIX):])
+    if len(pub) != SIG_PK_LEN:
+        raise ValueError("bad signing public key length")
+    mldsa.MLDSA87PublicKey.from_public_bytes(pub)
+    return pub
 
 
 def _b64(data: bytes) -> str:
@@ -177,6 +216,50 @@ def file_keys(file_key: bytes, psk: bytes | None, header_body: bytes):
     return mac, payload_key
 
 
+def signature_key(file_key: bytes, psk: bytes | None, mac: bytes) -> bytes:
+    """Key that encrypts the signature block (SPEC section 9)."""
+    prk = hkdf_extract(psk if psk else b"", file_key)
+    return hkdf_expand(prk, b"QLE1 signature key" + mac, 32)
+
+
+# ---- Sender signature (SPEC section 9) ---------------------------------------
+def content_root(plaintext: bytes) -> bytes:
+    """SHA-384 over the SHA-384 of each plaintext chunk, in order."""
+    count = max(1, -(-len(plaintext) // CHUNK))
+    root = hashlib.sha384()
+    for i in range(count):
+        root.update(hashlib.sha384(plaintext[i * CHUNK:(i + 1) * CHUNK]).digest())
+    return root.digest()
+
+
+def signed_message(mac: bytes, root: bytes) -> bytes:
+    return b"QLE1 signed file" + mac + root
+
+
+def seal_signature(sig_key: bytes, sender_pub: bytes, signature: bytes) -> bytes:
+    return AESGCM(sig_key).encrypt(b"\x00" * 12, sender_pub + signature, b"QLE1 signature block")
+
+
+def make_signature_block(signer_seed, file_key, psk, mac, plaintext) -> bytes:
+    sk = signing_key(signer_seed)
+    signature = sk.sign(signed_message(mac, content_root(plaintext)), SIG_CONTEXT)
+    return seal_signature(signature_key(file_key, psk, mac),
+                          sk.public_key().public_bytes_raw(), signature)
+
+
+def open_signature_block(block, file_key, psk, mac, plaintext) -> bytes:
+    """Verify the block; return the sender's signing public key."""
+    inner = AESGCM(signature_key(file_key, psk, mac)).decrypt(
+        b"\x00" * 12, block, b"QLE1 signature block")
+    sender_pub, signature = inner[:SIG_PK_LEN], inner[SIG_PK_LEN:]
+    try:
+        mldsa.MLDSA87PublicKey.from_public_bytes(sender_pub).verify(
+            signature, signed_message(mac, content_root(plaintext)), SIG_CONTEXT)
+    except InvalidSignature:
+        raise QLEError() from None
+    return sender_pub
+
+
 # ---- Payload (SPEC section 6) ----------------------------------------------
 def chunk_nonce(index: int, final: bool) -> bytes:
     return index.to_bytes(11, "big") + (b"\x01" if final else b"\x00")
@@ -235,12 +318,14 @@ def make_stanza(recipient_pub: bytes, file_key: bytes) -> bytes:
 
 
 def encrypt(plaintext: bytes, *, recipients=None, password: bytes | None = None,
-            psk: bytes | None = None, iterations: int = PBKDF2_DEFAULT) -> bytes:
+            psk: bytes | None = None, iterations: int = PBKDF2_DEFAULT,
+            signer: bytes | None = None) -> bytes:
+    """`signer` is the sender's 32-byte secret seed; if given, the file is signed."""
     _check_psk(psk)
     if bool(recipients) == (password is not None):
         raise ValueError("give either recipients or a password")
     file_key = os.urandom(32)
-    flags = FLAG_PSK if psk else 0
+    flags = (FLAG_PSK if psk else 0) | (FLAG_SIGNED if signer else 0)
     if recipients:
         if len(recipients) > MAX_RECIPIENTS:
             raise ValueError("too many recipients")
@@ -256,7 +341,10 @@ def encrypt(plaintext: bytes, *, recipients=None, password: bytes | None = None,
         body = MAGIC + bytes([MODE_PASSWORD, flags]) + salt + iterations.to_bytes(4, "big")
         body += wrap_file_key(wrap_key, file_key)
     mac, payload_key = file_keys(file_key, psk, body)
-    return body + mac + seal_payload(payload_key, plaintext)
+    out = body + mac + seal_payload(payload_key, plaintext)
+    if signer:
+        out += make_signature_block(signer, file_key, psk, mac, plaintext)
+    return out
 
 
 # ---- Decrypt (SPEC section 8) ----------------------------------------------
@@ -304,28 +392,50 @@ def _recover_file_key(data, mode, seed, password):
     raise QLEError()
 
 
-def decrypt(data: bytes, *, seed: bytes | None = None, password: bytes | None = None,
-            psk: bytes | None = None) -> bytes:
+def decrypt_verified(data: bytes, *, seed: bytes | None = None, password: bytes | None = None,
+                     psk: bytes | None = None, sender: bytes | None = None):
+    """-> (plaintext, sender signing public key or None).
+
+    If the file is signed, the signature is always verified. If `sender` (an
+    ML-DSA-87 public key) is given, the file must be signed by exactly that key.
+    """
     try:
         if len(data) < 6 or data[:4] != MAGIC:
             raise QLEError()
         mode, flags = data[4], data[5]
-        if flags & ~FLAG_PSK:
+        if flags & ~(FLAG_PSK | FLAG_SIGNED):
             raise QLEError()
         if bool(flags & FLAG_PSK) != (psk is not None):
             raise QLEError()
         if psk is not None and len(psk) != PSK_LEN:
             raise QLEError()
+        signed = bool(flags & FLAG_SIGNED)
+        if sender is not None and not signed:
+            raise QLEError()
         candidates, body_len = _recover_file_key(data, mode, seed, password)
         body = data[:body_len]
         stored_mac = data[body_len:body_len + MAC_LEN]
+        end = len(data) - (SIG_BLOCK_LEN if signed else 0)
+        if end < body_len + MAC_LEN:
+            raise QLEError()
         for file_key in candidates:
             mac, payload_key = file_keys(file_key, psk, body)
             if hmac.compare_digest(mac, stored_mac):
-                return open_payload(payload_key, data[body_len + MAC_LEN:])
+                plaintext = open_payload(payload_key, data[body_len + MAC_LEN:end])
+                if not signed:
+                    return plaintext, None
+                signed_by = open_signature_block(data[end:], file_key, psk, mac, plaintext)
+                if sender is not None and not hmac.compare_digest(sender, signed_by):
+                    raise QLEError()
+                return plaintext, signed_by
         raise QLEError()
     except (InvalidTag, ValueError, QLEError):
         raise QLEError("decryption failed") from None
+
+
+def decrypt(data: bytes, **kwargs) -> bytes:
+    """Like decrypt_verified, but returns only the plaintext."""
+    return decrypt_verified(data, **kwargs)[0]
 
 
 # ---- Minimal command line ----------------------------------------------------
@@ -353,6 +463,8 @@ def main(argv):
         print(encode_public(public_key(seed)))
     elif len(argv) == 3 and argv[1] == "pub":
         print(encode_public(public_key(decode_secret(open(argv[2]).read()))))
+    elif len(argv) == 3 and argv[1] == "sigpub":
+        print(encode_signing_public(signing_public_key(decode_secret(open(argv[2]).read()))))
     elif len(argv) == 5 and argv[1] == "encrypt":
         data = open(argv[3], "rb").read()
         _write_new(argv[4], encrypt(data, recipients=[decode_public(argv[2])]))

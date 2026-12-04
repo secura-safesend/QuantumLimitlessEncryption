@@ -3,13 +3,22 @@ import init, * as qle from "./pkg/qle_wasm.js";
 
 const ready = init();
 
+// Copy a decrypted result out of WebAssembly memory. `signer` is the
+// fingerprint of the key that signed the file, or undefined if it is unsigned.
+function opened(result) {
+  const plain = { data: result.data, signer: result.signer };
+  result.free();
+  return plain;
+}
+
 const ops = {
   keygen: () => qle.generate_keypair(),
   publicFromSecret: ({ secret }) => qle.public_from_secret(secret),
-  encryptRecipient: ({ data, publicKey }) => qle.encrypt_to_recipient(data, publicKey),
+  signingFingerprint: ({ secret }) => qle.signing_public_from_secret(secret)[1],
+  encryptRecipient: ({ data, publicKey, signer }) => qle.encrypt_to_recipient(data, publicKey, signer || undefined),
   encryptPassword: ({ data, password }) => qle.encrypt_with_password(data, password, qle.min_iterations()),
-  decryptSecret: ({ data, secret }) => qle.decrypt_with_secret(data, secret),
-  decryptPassword: ({ data, password }) => qle.decrypt_with_password(data, password),
+  decryptSecret: ({ data, secret }) => opened(qle.decrypt_with_secret(data, secret)),
+  decryptPassword: ({ data, password }) => opened(qle.decrypt_with_password(data, password)),
   benchmark: ({ megabytes }) => {
     const [secret, publicKey] = qle.generate_keypair();
     const data = new Uint8Array(megabytes * 1024 * 1024);
@@ -20,9 +29,9 @@ const ops = {
     const sealed = qle.encrypt_to_recipient(data, publicKey);
     const encryptMs = performance.now() - t;
     t = performance.now();
-    const opened = qle.decrypt_with_secret(sealed, secret);
+    const plain = opened(qle.decrypt_with_secret(sealed, secret));
     const decryptMs = performance.now() - t;
-    return { encryptMs, decryptMs, ok: opened.length === data.length };
+    return { encryptMs, decryptMs, ok: plain.data.length === data.length };
   },
 };
 

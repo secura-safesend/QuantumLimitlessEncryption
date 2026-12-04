@@ -17,7 +17,12 @@ QLE encrypts a byte string (a file or message) either to one or more **recipient
 4. The payload is encrypted in 64 KiB chunks under a **payload key** derived from the
    file key and the header MAC.
 
-QLE v1 provides confidentiality and integrity. It does **not** authenticate the sender.
+5. Optionally, the sender **signs** the file. The signature covers the header and the
+   content, and is itself encrypted, so only those who can read the file can see who
+   signed it (section 9).
+
+QLE v1 provides confidentiality and integrity, and sender authentication when the file
+is signed. An unsigned file says nothing about who made it.
 
 ### Prior art
 
@@ -25,13 +30,16 @@ The overall shape (a random file key wrapped per recipient, a header MAC, and a 
 of independently authenticated chunks with the chunk index and a final flag in the
 nonce) follows [age](https://age-encryption.org/v1) and the STREAM construction of
 Hoang, Reyhanitabar, Rogaway and Vizár. QLE differs in its algorithm set, its hybrid
-combiner, its optional pre-shared key and its binary header.
+combiner, its optional pre-shared key, its binary header and its signature (section 9).
+Signing content together with the encryption header, and encrypting the signature, are
+known techniques from the signcryption literature and from formats such as Saltpack;
+section 9 states which ones QLE uses.
 
 ### Standards status
 
 Every primitive in section 2 is a NIST standard. The way they are combined here is
 QLE's own and is **not** a NIST-approved scheme. In particular the fixed-nonce key wrap
-(5.3), the counter nonces (6) and the derivation of key pairs from a seed (3) have not
+(5.3 and 9), the counter nonces (6) and the derivation of key pairs from a seed (3) have not
 been assessed against FIPS 140-3 requirements. QLE makes no compliance claim.
 
 ## 2. Algorithms and constants
@@ -45,6 +53,7 @@ been assessed against FIPS 140-3 requirements. QLE makes no compliance claim.
 | Header MAC | HMAC-SHA-384 | FIPS 198-1 |
 | Password stretching | PBKDF2-HMAC-SHA-512 | SP 800-132 |
 | Hash | SHA-384 | FIPS 180-4 |
+| Sender signature (optional) | ML-DSA-87, hedged, context string `QLE1` | FIPS 204 |
 
 There is exactly one algorithm set. Nothing is negotiated (R-22).
 
@@ -58,6 +67,9 @@ There is exactly one algorithm set. Nothing is negotiated (R-22).
 | Password | 1 to 128 bytes, none of them zero (`0x00`) |
 | Pre-shared key length | exactly 32 bytes |
 | Maximum plaintext | 2^48 bytes (2^32 chunks of 65536 bytes) |
+| Signing public key | 2592 bytes |
+| Signature | 4627 bytes |
+| Signature block | 7235 bytes (2592 + 4627 + 16) |
 
 All integers, including the chunk index in section 6, are big-endian. `||` is concatenation. Labels are ASCII without a
 terminator. `HKDF(ikm, salt, info, L)` is HKDF-Extract then HKDF-Expand with SHA-384; an
@@ -71,10 +83,14 @@ A **secret key** is a 32-byte uniformly random seed. Everything else is derived:
 okm        = HKDF(ikm = seed, salt = empty, info = "QLE1 keygen", L = 120)
 d          = (OS2IP(okm[0..56]) mod (n - 1)) + 1        # P-384 private scalar
 kem_seed   = okm[56..120]                               # FIPS 203 seed (d || z)
+sig_seed   = HKDF(ikm = seed, salt = empty, info = "QLE1 signing keygen", L = 32)
 ```
 
 `n` is the order of P-384. `OS2IP` reads bytes as a big-endian integer. The ML-KEM-1024
 key pair is `ML-KEM.KeyGen_internal(d = kem_seed[0..32], z = kem_seed[32..64])`.
+
+The ML-DSA-87 signing key pair is `ML-DSA.KeyGen_internal(xi = sig_seed)`. One seed
+therefore gives both a decryption key and a signing key, under separate labels.
 
 A **public key** is 1665 bytes:
 
@@ -86,12 +102,20 @@ public_key = ec_public (97) || kem_public (1568)
   No other point encoding is valid (R-02a).
 - `kem_public` is the ML-KEM-1024 encapsulation key.
 
+A **signing public key** is the 2592-byte ML-DSA-87 public key. It is a separate value
+from the public key above: you give people your public key so they can encrypt to you,
+and your signing public key so they can check what you send.
+
 Text forms use base64url without padding (RFC 4648 section 5):
 
 ```
 QLE1PUB_<base64url(public_key)>
+QLE1SIG_<base64url(signing_public_key)>
 QLE1SEC_<base64url(seed)>
 ```
+
+The **fingerprint** of a signing public key is the first 32 bytes of its SHA-384 hash,
+in lowercase hexadecimal. It is for people to compare and is not part of the format.
 
 The encoding MUST be canonical: only the 64 base64url characters, no `=` padding, no
 whitespace or other characters inside, and zero in the unused trailing bits. Readers
@@ -104,7 +128,7 @@ the curve and not the identity (R-02), and the FIPS 203 encapsulation-key check 
 ## 4. File layout
 
 ```
-file    = header_body || header_mac (48) || payload
+file    = header_body || header_mac (48) || payload [|| signature_block (7235)]
 
 header_body (recipient mode) =
     magic (4) || mode = 0x01 (1) || flags (1) || count (2) || stanza * count
@@ -115,8 +139,9 @@ header_body (password mode) =
 stanza  = eph_public (97) || kem_ciphertext (1568) || wrapped_key (48)      # 1713 bytes
 ```
 
-- `flags`: bit 0 (`0x01`) set means a pre-shared key is required. All other bits MUST be
-  zero; readers MUST reject files with unknown bits.
+- `flags`: bit 0 (`0x01`) set means a pre-shared key is required. Bit 1 (`0x02`) set
+  means the file is signed and ends with a signature block (section 9). All other bits
+  MUST be zero; readers MUST reject files with unknown bits.
 - `count`: 1 to 1024.
 - `iterations`: readers MUST reject values outside 600,000 to 10,000,000 **before**
   running PBKDF2 (R-26).
@@ -193,7 +218,7 @@ chunk_i = AES-256-GCM(key = payload_key, nonce, aad = empty, plaintext_i)
 
 Readers MUST reject: a payload shorter than one tag, a non-final chunk that is short, an
 empty final chunk after other chunks, any chunk whose tag fails, and any bytes after the
-final chunk. Truncation, reordering and duplication all fail because the index and the
+final chunk (in a signed file, any bytes other than exactly one signature block). Truncation, reordering and duplication all fail because the index and the
 final flag are in the nonce (R-29). Chunks are independent, so they MAY be processed in
 parallel.
 
@@ -207,6 +232,7 @@ fails; callers that need all-or-nothing behaviour MUST buffer (R-30).
 2. Build `header_body` (section 4), wrapping `file_key` per section 5.
 3. Compute `header_mac` and `payload_key` (section 5.4).
 4. Output `header_body || header_mac || chunks`.
+5. If signing, set flag bit 1 in step 2 and append the signature block (section 9).
 
 ## 8. Decryption
 
@@ -219,28 +245,97 @@ fails; callers that need all-or-nothing behaviour MUST buffer (R-30).
    yields a file key that passes step 3. Password mode: check `iterations`, compute `wrap_key`, try to unwrap.
 3. For each unwrapped candidate, compute `header_mac` and compare it with the stored
    value in constant time. No candidate matches: fail.
-4. Decrypt the payload under `payload_key`.
+4. Decrypt the payload under `payload_key`. In a signed file the payload is everything
+   between the header MAC and the last 7235 bytes.
+5. If the file is signed, verify the signature block (section 9). This step is not
+   optional: a reader MUST NOT accept a signed file whose signature it has not verified.
+6. If the caller named an expected sender, the file MUST be signed and the signer's
+   public key MUST equal the expected one, compared in constant time.
 
 Every way in which a file fails to decrypt MUST produce the same error, with no
 indication of the cause (R-06). Failures of the environment, such as being unable to
 read the input or write the output, are not decryption failures and MAY be reported
 distinctly.
 
-## 9. Security properties and limits
+## 9. Sender signature (optional)
+
+A writer who holds a secret key MAY sign the file. Signing adds one flag bit and one
+block at the end of the file; nothing else changes.
+
+```
+h_i           = SHA-384(plaintext of chunk i)               # an empty file has one empty chunk
+content_root  = SHA-384(h_0 || h_1 || ... || h_last)
+signed        = "QLE1 signed file" || header_mac (48) || content_root (48)
+signature     = ML-DSA-87.Sign(signer secret key, M = signed, ctx = "QLE1")     # 4627 bytes
+sig_key       = HKDF-Expand(prk, "QLE1 signature key" || header_mac, 32)        # prk from 5.4
+signature_block = AES-256-GCM(key = sig_key, nonce = 12 zero bytes,
+                              aad = "QLE1 signature block",
+                              plaintext = signer signing_public_key (2592) || signature)
+```
+
+Signing is the "pure" ML-DSA of FIPS 204 with the 4-byte context string `QLE1`, in its
+default hedged mode (fresh randomness for each signature). The zero nonce is safe
+because `sig_key` is used exactly once.
+
+To verify, a reader decrypts the block with `sig_key`, recomputes `content_root` from
+the plaintext it decrypted, and checks the signature with the public key found in the
+block. Any failure is the same single decryption error as every other failure (R-06).
+The reader then reports the signer's public key to the caller, or compares it with the
+sender the caller expects.
+
+What each part is for:
+
+| Design point | Purpose |
+|---|---|
+| `header_mac` is signed | The signature belongs to this file only. Someone who can read the file cannot re-encrypt the content to a new recipient and keep the sender's signature, because a new header has a new MAC. |
+| `content_root` is signed | A recipient knows every symmetric key in the file, so chunk tags alone would not stop them from changing the content. The signature fixes the content itself. |
+| Hash of chunk hashes | Chunks are hashed independently, so signing and verifying stay parallel like the rest of the payload. The order and number of chunks are fixed by the root. |
+| The block is encrypted | Only someone who can decrypt the file learns who signed it. To everyone else a signed file shows that it is signed, and nothing about by whom. |
+| The flag is under the header MAC | The signature cannot be stripped: clearing the flag changes the header, and the MAC fails. |
+| Context string and label | A QLE signature cannot be mistaken for an ML-DSA signature made for another purpose, or the reverse. |
+
+Limits a user needs to know:
+
+- A signature proves which **signing key** signed. Whether that key belongs to a given
+  person is outside the format: obtain signing public keys through a channel you trust,
+  and compare fingerprints.
+- A reader that does not name an expected sender learns only that some key signed the
+  file. Anyone can create a key and sign. Name the sender whenever you know who it
+  should be.
+- Signatures are **not deniable**. A recipient can show the decrypted block, header MAC
+  and content to a third party as proof that the signer signed that content.
+- A streaming reader has already released plaintext when it reaches the signature block
+  at the end. The rule of section 6 applies: treat the output as unverified until the
+  whole file, including the signature, has been checked (R-30).
+- Only ML-DSA-87 is used; there is no second, classical signature. If ML-DSA-87 is
+  broken, signatures can be forged. Confidentiality does not depend on it.
+- Signing reads the content once more to hash it. In the reference implementation this
+  makes signed files slower than unsigned ones (see `VERIFY.md` for measurements).
+
+## 10. Security properties and limits
 
 - Security level: about 192-bit classical (P-384), NIST category 5 post-quantum
   (ML-KEM-1024). The file stays confidential if **either** holds, or if a pre-shared key
   is used and stays secret.
-- No sender authentication, no forward secrecy, and the file length and recipient count
-  are visible. See [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) section 8.
-- Overhead: 56 + 1713 × recipients bytes of header, plus 16 bytes per 64 KiB chunk.
+- Sender authentication only when the file is signed and the reader names the expected
+  sender; signatures rest on ML-DSA-87 alone (NIST category 5).
+- No forward secrecy, and the file length, the recipient count and whether the file is
+  signed are visible. See [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) section 8.
+- Overhead: 56 + 1713 × recipients bytes of header, plus 16 bytes per 64 KiB chunk, plus
+  7235 bytes if signed.
 
-## 10. Test vectors
+## 11. Test vectors
 
 [`vectors/`](../vectors) holds valid files and files that MUST be rejected, described
 in `manifest.json`. A conforming implementation:
 
-- derives the listed public keys from the listed seeds (`keys`);
+- derives the listed public keys from the listed seeds (`keys`), and the listed signing
+  public keys and fingerprints (`signing_keys`);
 - accepts or rejects each binary public key as marked (`public_keys`);
 - accepts or rejects each text key as marked (`key_texts`);
-- decrypts every valid file to the listed SHA-256 and rejects every invalid file (`cases`). See [`VERIFY.md`](VERIFY.md).
+- decrypts every valid file to the listed SHA-256 and rejects every invalid file (`cases`).
+  A case may name `expect_sender` (the seed of the sender the reader must require) and
+  `signed_by` (the seed of the signer a successful reader must report; absent or null
+  for an unsigned file). The `sig-bad-*` cases include a signature block moved between
+  files, content re-encrypted by a recipient under the file's own keys, and a signature
+  re-encrypted for a new recipient. See [`VERIFY.md`](VERIFY.md).

@@ -21,35 +21,58 @@ pub fn public_from_secret(secret_text: &str) -> Result<String, JsError> {
     Ok(SecretKey::from_text(secret_text).map_err(err)?.public_key().to_text())
 }
 
+/// `[signing_public_text, fingerprint]` for a secret key text.
 #[wasm_bindgen]
-pub fn encrypt_to_recipient(data: &[u8], public_text: &str) -> Result<Vec<u8>, JsError> {
-    let recipient = PublicKey::from_text(public_text).map_err(err)?;
-    let mut out = Vec::with_capacity(data.len() + 4096);
-    qle::encrypt(&mut &data[..], &mut out, &Lock::Recipients(&[recipient]), None).map_err(err)?;
+pub fn signing_public_from_secret(secret_text: &str) -> Result<Vec<String>, JsError> {
+    let key = SecretKey::from_text(secret_text).map_err(err)?.signing_public_key();
+    Ok(vec![key.to_text(), key.fingerprint()])
+}
+
+fn seal(data: &[u8], lock: &Lock, signer_secret_text: Option<String>) -> Result<Vec<u8>, JsError> {
+    let mut out = Vec::with_capacity(data.len() + 16384);
+    match signer_secret_text {
+        Some(text) => {
+            let signer = SecretKey::from_text(&text).map_err(err)?;
+            qle::encrypt_signed(&mut &data[..], &mut out, lock, None, &signer).map_err(err)?
+        }
+        None => qle::encrypt(&mut &data[..], &mut out, lock, None).map_err(err)?,
+    }
     Ok(out)
+}
+
+/// Encrypt to one public key. If `signer_secret_text` is given, the file is signed.
+#[wasm_bindgen]
+pub fn encrypt_to_recipient(data: &[u8], public_text: &str, signer_secret_text: Option<String>) -> Result<Vec<u8>, JsError> {
+    let recipient = PublicKey::from_text(public_text).map_err(err)?;
+    seal(data, &Lock::Recipients(&[recipient]), signer_secret_text)
 }
 
 #[wasm_bindgen]
 pub fn encrypt_with_password(data: &[u8], password: &str, iterations: u32) -> Result<Vec<u8>, JsError> {
-    let lock = Lock::Password { password: password.as_bytes(), iterations };
-    let mut out = Vec::with_capacity(data.len() + 256);
-    qle::encrypt(&mut &data[..], &mut out, &lock, None).map_err(err)?;
-    Ok(out)
+    seal(data, &Lock::Password { password: password.as_bytes(), iterations }, None)
+}
+
+/// A decrypted file. `signer` is the fingerprint of the key that signed it, if any.
+#[wasm_bindgen(getter_with_clone)]
+pub struct Opened {
+    pub data: Vec<u8>,
+    pub signer: Option<String>,
+}
+
+fn open(data: &[u8], unlock: &Unlock) -> Result<Opened, JsError> {
+    let mut out = Vec::with_capacity(data.len());
+    let signer = qle::decrypt_verified(&mut &data[..], &mut out, unlock, None, None).map_err(err)?;
+    Ok(Opened { data: out, signer: signer.map(|key| key.fingerprint()) })
 }
 
 #[wasm_bindgen]
-pub fn decrypt_with_secret(data: &[u8], secret_text: &str) -> Result<Vec<u8>, JsError> {
-    let secret = SecretKey::from_text(secret_text).map_err(err)?;
-    let mut out = Vec::with_capacity(data.len());
-    qle::decrypt(&mut &data[..], &mut out, &Unlock::SecretKey(&secret), None).map_err(err)?;
-    Ok(out)
+pub fn decrypt_with_secret(data: &[u8], secret_text: &str) -> Result<Opened, JsError> {
+    open(data, &Unlock::SecretKey(&SecretKey::from_text(secret_text).map_err(err)?))
 }
 
 #[wasm_bindgen]
-pub fn decrypt_with_password(data: &[u8], password: &str) -> Result<Vec<u8>, JsError> {
-    let mut out = Vec::with_capacity(data.len());
-    qle::decrypt(&mut &data[..], &mut out, &Unlock::Password(password.as_bytes()), None).map_err(err)?;
-    Ok(out)
+pub fn decrypt_with_password(data: &[u8], password: &str) -> Result<Opened, JsError> {
+    open(data, &Unlock::Password(password.as_bytes()))
 }
 
 /// Smallest PBKDF2 iteration count the format allows.

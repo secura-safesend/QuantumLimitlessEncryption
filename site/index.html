@@ -34,6 +34,12 @@
 </header>
 
 <main id="main">
+<section id="broken" class="broken" role="alert" hidden>
+  <h2>QLE was broken. We lost.</h2>
+  <p>On <strong id="broken-date"></strong>, someone presented the secret flag hidden inside a level 3 challenge file (<span id="broken-parts"></span>). That file was encrypted with QLE exactly as specified, so either QLE or the way we protected its key has failed.</p>
+  <p><strong>Do not use QLE to protect anything.</strong> We will find out how it was done, publish what went wrong, fix it, and come back.</p>
+  <p class="note">This notice appeared automatically: the server recorded the solve the moment a correct flag was checked.</p>
+</section>
 <section id="design">
   <h2>What is inside</h2>
   <p>QLE does not invent ciphers. It combines well-studied ones into a single design with no algorithm choices to get wrong.</p>
@@ -45,6 +51,7 @@
       <tr><td>Encryption</td><td>AES-256-GCM in 64 KiB chunks</td><td>FIPS 197, SP 800-38D</td></tr>
       <tr><td>Key derivation, header MAC</td><td>HKDF and HMAC with SHA-384</td><td>SP 800-56C, FIPS 198-1</td></tr>
       <tr><td>Password mode</td><td>PBKDF2-HMAC-SHA-512</td><td>SP 800-132</td></tr>
+      <tr><td>Sender signature (optional)</td><td>ML-DSA-87 over the header and content, then encrypted</td><td>FIPS 204; binding to the file is QLE-specific</td></tr>
       <tr><td>Optional</td><td>Pre-shared key mixed into key derivation</td><td>—</td></tr>
     </tbody>
   </table></div>
@@ -52,8 +59,9 @@
     <article><h3>Two locks, not one</h3><p>A file stays private unless both the post-quantum algorithm and the classical one are broken.</p></article>
     <article><h3>Tamper-evident</h3><p>Changing, cutting, reordering or appending any part of a file makes decryption fail.</p></article>
     <article><h3>One suite</h3><p>Nothing is negotiated, so there is no weaker mode to be downgraded to.</p></article>
+    <article><h3>Signed, privately</h3><p>A sender can sign a file. The signature is tied to that exact file and its recipients, and only people who can read the file can see who signed it.</p></article>
   </div>
-  <p class="note">ML-KEM-1024, AES-256 and SHA-384/512 are drawn from the NSA's CNSA 2.0 list; P-384 and PBKDF2 are NIST-approved but not on it. The way QLE combines them is its own and is not a NIST-approved scheme. QLE is not FIPS validated and is not endorsed by the NSA or any government body.</p>
+  <p class="note">ML-KEM-1024, ML-DSA-87, AES-256 and SHA-384/512 are drawn from the NSA's CNSA 2.0 list; P-384 and PBKDF2 are NIST-approved but not on it. The way QLE combines them is its own and is not a NIST-approved scheme. QLE is not FIPS validated and is not endorsed by the NSA or any government body.</p>
 </section>
 
 <section id="demo">
@@ -66,7 +74,7 @@
       <button type="button" data-mode="key" aria-pressed="true">Public key</button>
       <button type="button" data-mode="password" aria-pressed="false">Password</button>
     </div>
-    <p class="note">This choice applies to both encrypting and decrypting below. The demo covers one recipient and no pre-shared key; the command-line tool supports both.</p>
+    <p class="note">This choice applies to both encrypting and decrypting below. The demo covers one recipient and no pre-shared key; the command-line tool supports several recipients, pre-shared keys, and checking a signature against a sender you name.</p>
 
     <div id="key-fields">
       <button type="button" id="generate" class="button">Generate a key pair</button>
@@ -78,6 +86,7 @@
         <input id="secret-key" type="password" spellcheck="false" autocomplete="off" placeholder="QLE1SEC_…">
         <button type="button" id="reveal" class="button small" aria-label="Show secret key">Show</button>
       </div>
+      <label class="check"><input id="sign" type="checkbox"> Sign what I encrypt with the secret key above</label>
     </div>
 
     <div id="password-fields" hidden>
@@ -148,12 +157,14 @@
   </div>
 
   <h3>Check a flag</h3>
-  <p>Each solved file contains a flag that looks like <code>QLE{…}</code>. It is checked here against a published hash, without being sent anywhere.</p>
+  <p>Each solved file contains a flag that looks like <code>QLE{…}</code>. It is checked in your browser against a published hash. A wrong flag is not sent anywhere. A correct flag is sent to this site so the solve is recorded for everyone to see; nothing about you is stored with it.</p>
+  <p><strong>If a level 3 flag is ever checked here, this site will say so at the top of every page, automatically:</strong> that QLE was broken and that we lost.</p>
   <div class="row">
     <input id="flag" type="text" aria-label="Flag" spellcheck="false" autocomplete="off" placeholder="QLE{…}">
     <button type="button" id="check-flag" class="button primary">Check</button>
   </div>
   <p id="flag-status" class="status" role="status"></p>
+  <p id="solve-record" class="note" role="status"></p>
 
   <h3>Keeping us honest</h3>
   <p>The SHA-256 hash of the level 3 secret key was published with the files. When the challenge ends, the key will be released so anyone can confirm it matches and decrypt the files.</p>
@@ -166,7 +177,7 @@
 
 <section id="verify">
   <h2>Verify it yourself</h2>
-  <p>Two implementations, one in Python on OpenSSL and one in Rust, must agree on 58 test-vector checks and read each other's files. The Rust tests run twice: once with AWS-LC for bulk encryption and once with pure-Rust code only.</p>
+  <p>Two implementations, one in Python on OpenSSL and one in Rust, must agree on 90 test-vector checks and read each other's files. The Rust tests run twice: once with AWS-LC for bulk encryption and once with pure-Rust code only.</p>
   <pre class="mono">pip install -r reference/python/requirements.txt
 python3 reference/python/verify_vectors.py
 cargo test --release --locked --manifest-path rust/Cargo.toml
@@ -183,7 +194,7 @@ cargo test --release --locked --no-default-features --manifest-path rust/Cargo.t
   <h2>What QLE does not do</h2>
   <ul>
     <li>It has not been audited, fuzzed or formally verified.</li>
-    <li>It does not prove who sent a file. Signatures are planned.</li>
+    <li>An unsigned file proves nothing about who sent it. A signed file proves which key signed it; knowing whose key that is remains up to you.</li>
     <li>It does not hide a file's size or how many recipients it has.</li>
     <li>A stolen secret key decrypts every file ever sent to it.</li>
     <li>Password mode uses PBKDF2, which resists guessing less well than newer password hashes. Prefer keys.</li>

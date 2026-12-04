@@ -1,7 +1,67 @@
 /**
+ * A decrypted file. `signer` is the fingerprint of the key that signed it, if any.
+ */
+export class Opened {
+    static __wrap(ptr) {
+        const obj = Object.create(Opened.prototype);
+        obj.__wbg_ptr = ptr;
+        OpenedFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        OpenedFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_opened_free(ptr, 0);
+    }
+    /**
+     * @returns {Uint8Array}
+     */
+    get data() {
+        const ret = wasm.__wbg_get_opened_data(this.__wbg_ptr);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
+     * @returns {string | undefined}
+     */
+    get signer() {
+        const ret = wasm.__wbg_get_opened_signer(this.__wbg_ptr);
+        let v1;
+        if (ret[0] !== 0) {
+            v1 = getStringFromWasm0(ret[0], ret[1]);
+            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        }
+        return v1;
+    }
+    /**
+     * @param {Uint8Array | number[]} arg0
+     */
+    set data(arg0) {
+        const ptr0 = passArray8ToWasm0(arg0, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.__wbg_set_opened_data(this.__wbg_ptr, ptr0, len0);
+    }
+    /**
+     * @param {string | null} [arg0]
+     */
+    set signer(arg0) {
+        var ptr0 = isLikeNone(arg0) ? 0 : passStringToWasm0(arg0, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        var len0 = WASM_VECTOR_LEN;
+        wasm.__wbg_set_opened_signer(this.__wbg_ptr, ptr0, len0);
+    }
+}
+if (Symbol.dispose) Opened.prototype[Symbol.dispose] = Opened.prototype.free;
+
+/**
  * @param {Uint8Array | number[]} data
  * @param {string} password
- * @returns {Uint8Array}
+ * @returns {Opened}
  */
 export function decrypt_with_password(data, password) {
     let ptr0, len0, ptr1, len1;
@@ -16,18 +76,16 @@ export function decrypt_with_password(data, password) {
         throw e;
     }
     const ret = wasm.decrypt_with_password(ptr0, len0, ptr1, len1);
-    if (ret[3]) {
-        throw takeFromExternrefTable0(ret[2]);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
     }
-    var v3 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-    return v3;
+    return Opened.__wrap(ret[0]);
 }
 
 /**
  * @param {Uint8Array | number[]} data
  * @param {string} secret_text
- * @returns {Uint8Array}
+ * @returns {Opened}
  */
 export function decrypt_with_secret(data, secret_text) {
     let ptr0, len0, ptr1, len1;
@@ -42,38 +100,41 @@ export function decrypt_with_secret(data, secret_text) {
         throw e;
     }
     const ret = wasm.decrypt_with_secret(ptr0, len0, ptr1, len1);
-    if (ret[3]) {
-        throw takeFromExternrefTable0(ret[2]);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
     }
-    var v3 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-    return v3;
+    return Opened.__wrap(ret[0]);
 }
 
 /**
+ * Encrypt to one public key. If `signer_secret_text` is given, the file is signed.
  * @param {Uint8Array | number[]} data
  * @param {string} public_text
+ * @param {string | null} [signer_secret_text]
  * @returns {Uint8Array}
  */
-export function encrypt_to_recipient(data, public_text) {
-    let ptr0, len0, ptr1, len1;
+export function encrypt_to_recipient(data, public_text, signer_secret_text) {
+    let ptr0, len0, ptr1, len1, ptr2, len2;
     try {
         ptr0 = passArray8ToWasm0(data, wasm.__wbindgen_malloc);
         len0 = WASM_VECTOR_LEN;
         ptr1 = passStringToWasm0(public_text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         len1 = WASM_VECTOR_LEN;
+        ptr2 = isLikeNone(signer_secret_text) ? 0 : passStringToWasm0(signer_secret_text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        len2 = WASM_VECTOR_LEN;
     } catch (e) {
+        if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
         if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
         if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
         throw e;
     }
-    const ret = wasm.encrypt_to_recipient(ptr0, len0, ptr1, len1);
+    const ret = wasm.encrypt_to_recipient(ptr0, len0, ptr1, len1, ptr2, len2);
     if (ret[3]) {
         throw takeFromExternrefTable0(ret[2]);
     }
-    var v3 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    var v4 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-    return v3;
+    return v4;
 }
 
 /**
@@ -152,12 +213,32 @@ export function public_from_secret(secret_text) {
         wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
     }
 }
+
+/**
+ * `[signing_public_text, fingerprint]` for a secret key text.
+ * @param {string} secret_text
+ * @returns {string[]}
+ */
+export function signing_public_from_secret(secret_text) {
+    const ptr0 = passStringToWasm0(secret_text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.signing_public_from_secret(ptr0, len0);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v2 = getArrayJsValueFromWasm0(ret[0], ret[1]);
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v2;
+}
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
         __wbg_Error_208446807d0d1e30: function(arg0, arg1) {
             const ret = Error(getStringFromWasm0(arg0, arg1));
             return ret;
+        },
+        __wbg___wbindgen_throw_4c88d8bf264fd984: function(arg0, arg1) {
+            throw new Error(getStringFromWasm0(arg0, arg1));
         },
         __wbg_getRandomValues_8b6f1f663e6f188d: function() { return handleError(function (arg0, arg1) {
             globalThis.crypto.getRandomValues(getArrayU8FromWasm0(arg0, arg1));
@@ -181,6 +262,10 @@ function __wbg_get_imports() {
         "./qle_wasm_bg.js": import0,
     };
 }
+
+const OpenedFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_opened_free(ptr, 1));
 
 function addToExternrefTable0(obj) {
     const idx = wasm.__externref_table_alloc();
@@ -232,6 +317,10 @@ function handleError(f, args) {
         const idx = addToExternrefTable0(e);
         wasm.__wbindgen_exn_store(idx);
     }
+}
+
+function isLikeNone(x) {
+    return x === undefined || x === null;
 }
 
 function passArray8ToWasm0(arg, malloc) {

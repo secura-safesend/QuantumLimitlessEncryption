@@ -54,6 +54,28 @@ with tempfile.TemporaryDirectory() as d:
             assert plain.read_bytes() == msg
             checks += 3
 
+    # Signed files, both directions, and the signing public key text form.
+    rust_sig = run("sigpub", d / "rust.key")
+    assert rust_sig == qle.encode_signing_public(qle.signing_public_key(rust_seed))
+    (d / "py.sig").write_text(qle.encode_signing_public(qle.signing_public_key(py_seed)) + "\n")
+    (d / "rust.sig").write_text(rust_sig + "\n")
+    for n in (0, 1, 65536, 300_000):
+        msg = os.urandom(n)
+        (d / "sin").write_bytes(msg)
+        out = d / f"sr{n}.qle"
+        run("encrypt", "-r", qle.encode_public(qle.public_key(py_seed)), "--sign", d / "rust.key", d / "sin", out)
+        plain, who = qle.decrypt_verified(out.read_bytes(), seed=py_seed,
+                                          sender=qle.signing_public_key(rust_seed))
+        assert plain == msg and who == qle.signing_public_key(rust_seed)
+        src = d / f"sp{n}.qle"
+        src.write_bytes(qle.encrypt(msg, recipients=[qle.public_key(rust_seed)], signer=py_seed))
+        run("decrypt", "-k", d / "rust.key", "--from", d / "py.sig", src, d / f"sp{n}.out")
+        assert (d / f"sp{n}.out").read_bytes() == msg
+        # The wrong expected sender must fail and leave no output.
+        run("decrypt", "-k", d / "rust.key", "--from", d / "rust.sig", src, d / f"sp{n}.bad", ok=False)
+        assert not (d / f"sp{n}.bad").exists()
+        checks += 3
+
     # Password mode, both directions.
     msg = b"password interop"
     (d / "pin").write_bytes(msg)

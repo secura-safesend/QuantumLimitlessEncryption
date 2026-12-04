@@ -5,7 +5,7 @@
 > assistance under human direction, and no independent expert has reviewed it.
 
 QLE is an open, post-quantum encryption format for files and messages. It encrypts to
-public keys or to a password. It uses **only NIST-standardised algorithms**; the way it
+public keys or to a password, and the sender can sign. It uses **only NIST-standardised algorithms**; the way it
 combines them is its own design, set out in a public specification that anyone can
 implement and check.
 
@@ -18,9 +18,10 @@ It does not invent new ciphers, and it has no algorithm choices to get wrong.
 | Encryption | AES-256-GCM in 64 KiB chunks | FIPS 197, SP 800-38D |
 | Key derivation and header MAC | HKDF / HMAC with SHA-384 | SP 800-56C, FIPS 198-1 |
 | Password mode | PBKDF2-HMAC-SHA-512 | SP 800-132 |
+| Sender signature (optional) | ML-DSA-87 over the header and content, then encrypted | FIPS 204; how it is bound to the file is QLE-specific |
 | Optional | Pre-shared key mixed into key derivation | — |
 
-ML-KEM-1024, AES-256 and SHA-384/512 are drawn from the NSA's CNSA 2.0 list. P-384 and
+ML-KEM-1024, ML-DSA-87, AES-256 and SHA-384/512 are drawn from the NSA's CNSA 2.0 list. P-384 and
 PBKDF2 are NIST-approved but not on that list. The composition is **not** a
 NIST-approved scheme. QLE is **not** FIPS validated or compliant, and is **not** endorsed
 by the NSA or any government body.
@@ -37,6 +38,8 @@ QLE exists to explore a different set of choices in the open:
   where age uses ML-KEM-768, X25519 and ChaCha20-Poly1305;
 - an optional pre-shared key that keeps a file safe even if both public-key algorithms fail;
 - a fixed-size binary header with no parsing options;
+- sender signatures built into the format, bound to the exact file and its recipients,
+  and encrypted so that only readers of the file learn who signed it;
 - chunks processed in parallel, at about 3.5 GiB per second on a 4-core machine.
 
 Whether those choices are worth a new format is an open question, and until QLE has
@@ -44,8 +47,8 @@ been independently reviewed the honest answer for production use is age.
 
 ## Verify it yourself
 
-Two implementations must agree on 58 test-vector checks (40 files, 2 key derivations,
-16 key-parsing cases), and each must read what the other writes:
+Two implementations must agree on 90 test-vector checks (66 files, 5 key derivations,
+19 key-parsing cases), and each must read what the other writes:
 
 ```bash
 pip install -r reference/python/requirements.txt
@@ -89,6 +92,21 @@ rust/target/release/qle encrypt -r "$(rust/target/release/qle pub /tmp/qle-readm
 rust/target/release/qle decrypt -k /tmp/qle-readme.key /tmp/readme.qle /tmp/readme.copy
 ```
 
+To sign what you send, add `--sign` with your own key file. The reader names the sender
+they expect with `--from`:
+
+```bash
+rust/target/release/qle sigpub /tmp/qle-readme.key > /tmp/qle-readme.sig
+```
+
+```bash
+rust/target/release/qle encrypt -r "$(rust/target/release/qle pub /tmp/qle-readme.key)" --sign /tmp/qle-readme.key README.md /tmp/readme-signed.qle
+```
+
+```bash
+rust/target/release/qle decrypt -k /tmp/qle-readme.key --from /tmp/qle-readme.sig /tmp/readme-signed.qle /tmp/readme-signed.copy
+```
+
 Use `-p` for a password instead of keys. `rust/target/release/qle --help` lists every option.
 
 To use the library from Rust, see the example at the top of `rust/src/lib.rs`. It is
@@ -112,11 +130,12 @@ not yet published to a package registry.
 ```
 docs/               specification and guides
 site/               the website (static; deployed with Netlify from netlify.toml)
+netlify/            the one server function: the public record of solved challenge levels
 wasm/               WebAssembly bindings for the website; wasm/build.sh rebuilds site/pkg
 challenge/          generator for the public decryption challenge
 reference/python/   readable reference implementation, vector and interop tests
 rust/               Rust library and `qle` command-line tool (streaming, any file size)
-vectors/            test files: 10 valid, 30 that must be rejected, plus manifest.json
+vectors/            test files: 19 valid, 47 that must be rejected, plus manifest.json
 ```
 
 ## Website and challenge
@@ -131,9 +150,17 @@ python3 -m http.server --directory site 8000
 
 The challenge answers and the level 3 secret key are not in this repository.
 
+If anyone checks a correct level 3 flag on the site, the site records it and from then
+on shows every visitor a notice that QLE was broken and that we lost. This is automatic:
+a small server function (`netlify/functions/challenge.mjs`) stores the time of the first
+solve in Netlify Blobs. A local preview has no such function, so it shows no record.
+The function's logic is tested with `npm test`; it has not yet been exercised on a live
+Netlify deployment.
+
 ## What QLE does not do (version 1)
 
-- It does not prove who sent a file. Signatures are planned.
+- An unsigned file proves nothing about who sent it. A signed file proves which key
+  signed it; knowing whose key that is remains up to you.
 - It does not hide file size or the number of recipients.
 - It has no forward secrecy: a stolen secret key decrypts past files.
 - It has not been audited or formally verified, and has had only basic fuzz-style testing.
@@ -141,8 +168,8 @@ The challenge answers and the level 3 secret key are not in this repository.
 
 ## Roadmap
 
-Sender signatures (ML-DSA-87), coverage-guided fuzzing and constant-time checks in CI,
-official NIST ML-KEM vectors, published packages, a formal analysis of the combiner,
+Coverage-guided fuzzing and constant-time checks in CI, official NIST ML-KEM and ML-DSA
+vectors, published packages, a formal analysis of the combiner,
 and an external audit.
 
 ## Licence

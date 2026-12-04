@@ -26,6 +26,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
+use ml_dsa::MlDsa87;
 use ml_kem::kem::{Decapsulate, KeyExport};
 use ml_kem::{DecapsulationKey, EncapsulationKey, MlKem1024};
 use p384::elliptic_curve::bigint::{NonZero, U448};
@@ -39,6 +40,7 @@ const MAGIC: &[u8; 4] = b"QLE1";
 const MODE_RECIPIENT: u8 = 0x01;
 const MODE_PASSWORD: u8 = 0x02;
 const FLAG_PSK: u8 = 0x01;
+const FLAG_SIGNED: u8 = 0x02;
 /// Plaintext bytes per chunk.
 pub const CHUNK: usize = 65536;
 const TAG: usize = 16;
@@ -67,6 +69,13 @@ const P384_N_MINUS_1: &str =
     "0000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52972";
 const PUB_PREFIX: &str = "QLE1PUB_";
 const SEC_PREFIX: &str = "QLE1SEC_";
+const SIG_PREFIX: &str = "QLE1SIG_";
+/// Length of a binary signing public key (ML-DSA-87).
+pub const SIGNING_PUBLIC_KEY_LEN: usize = 2592;
+const SIG_LEN: usize = 4627;
+const SIG_BLOCK: usize = SIGNING_PUBLIC_KEY_LEN + SIG_LEN + TAG;
+const HASH_LEN: usize = 48;
+const SIG_CONTEXT: &[u8] = b"QLE1";
 
 /// Errors. Every way a file can fail to decrypt gives the one value
 /// `DecryptionFailed`, so callers cannot leak why (SPEC section 8, rule R-06).
@@ -155,6 +164,21 @@ impl SecretKey {
         self.public.clone()
     }
 
+    /// SPEC section 3: the ML-DSA-87 signing key derived from the same seed.
+    fn signing_key(&self) -> ml_dsa::ExpandedSigningKey<MlDsa87> {
+        let mut xi = Zeroizing::new([0u8; 32]);
+        hkdf(&self.seed[..], b"QLE1 signing keygen", &mut xi[..]);
+        let mut xi_array = (*xi).into();
+        let key = ml_dsa::ExpandedSigningKey::<MlDsa87>::from_seed(&xi_array);
+        xi_array.zeroize();
+        key
+    }
+
+    /// The public key others use to check files signed with this secret key.
+    pub fn signing_public_key(&self) -> SigningPublicKey {
+        SigningPublicKey { bytes: self.signing_key().verifying_key().encode().to_vec() }
+    }
+
     /// Text form: `QLE1SEC_` followed by base64url.
     pub fn to_text(&self) -> Zeroizing<String> {
         Zeroizing::new(format!("{SEC_PREFIX}{}", URL_SAFE_NO_PAD.encode(&self.seed[..])))
@@ -166,6 +190,45 @@ impl SecretKey {
         let raw = Zeroizing::new(URL_SAFE_NO_PAD.decode(body).map_err(|_| Error::InvalidInput("bad secret key encoding"))?);
         let seed: &[u8; 32] = raw[..].try_into().map_err(|_| Error::InvalidInput("bad secret key length"))?;
         Ok(Self::from_seed(seed))
+    }
+}
+
+/// A sender's signing public key (ML-DSA-87, SPEC section 3).
+#[derive(Clone, PartialEq, Eq)]
+pub struct SigningPublicKey {
+    bytes: Vec<u8>,
+}
+
+impl SigningPublicKey {
+    /// Accept a 2592-byte ML-DSA-87 public key.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
+        if bytes.len() != SIGNING_PUBLIC_KEY_LEN {
+            return Err(Error::InvalidInput("bad signing public key length"));
+        }
+        Ok(SigningPublicKey { bytes: bytes.to_vec() })
+    }
+
+    /// The 2592-byte binary form.
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// A short name for this key, for people to compare: the first 32 bytes of
+    /// its SHA-384 hash in lowercase hex.
+    pub fn fingerprint(&self) -> String {
+        Sha384::digest(&self.bytes)[..32].iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// Text form: `QLE1SIG_` followed by base64url.
+    pub fn to_text(&self) -> String {
+        format!("{SIG_PREFIX}{}", URL_SAFE_NO_PAD.encode(&self.bytes))
+    }
+
+    /// Parse the text form.
+    pub fn from_text(text: &str) -> Result<Self, Error> {
+        let body = text.trim().strip_prefix(SIG_PREFIX).ok_or(Error::InvalidInput("not a QLE signing public key"))?;
+        let raw = URL_SAFE_NO_PAD.decode(body).map_err(|_| Error::InvalidInput("bad signing public key encoding"))?;
+        Self::from_bytes(&raw)
     }
 }
 
@@ -281,6 +344,92 @@ fn file_keys(file_key: &[u8; 32], psk: Option<&[u8]>, body: &[u8]) -> ([u8; MAC_
     let mut payload_key = Zeroizing::new([0u8; 32]);
     hk.expand(&info, &mut payload_key[..]).expect("valid HKDF length");
     (mac, payload_key)
+}
+
+/// SPEC section 9: the key that encrypts the signature block.
+fn signature_key(file_key: &[u8; 32], psk: Option<&[u8]>, mac: &[u8; MAC_LEN]) -> Zeroizing<[u8; 32]> {
+    let hk = Hkdf::<Sha384>::new(psk, file_key);
+    let mut info = b"QLE1 signature key".to_vec();
+    info.extend_from_slice(mac);
+    let mut key = Zeroizing::new([0u8; 32]);
+    hk.expand(&info, &mut key[..]).expect("valid HKDF length");
+    key
+}
+
+fn signed_message(mac: &[u8; MAC_LEN], root: &[u8]) -> Vec<u8> {
+    [&b"QLE1 signed file"[..], mac, root].concat()
+}
+
+/// SPEC section 9: sign, then encrypt the signer's public key and signature.
+fn make_signature_block(signer: &SecretKey, sig_key: &[u8; 32], mac: &[u8; MAC_LEN], root: &[u8]) -> Result<Vec<u8>, Error> {
+    let key = signer.signing_key();
+    // FIPS 204 hedged signing: M' = 0 || len(ctx) || ctx || M, with fresh randomness.
+    let mut rnd = Zeroizing::new([0u8; 32]);
+    random(&mut rnd[..])?;
+    let mut rnd_array = (*rnd).into();
+    let message = signed_message(mac, root);
+    let signature = key.sign_internal(&[&[0u8], &[SIG_CONTEXT.len() as u8], SIG_CONTEXT, &message], &rnd_array);
+    rnd_array.zeroize();
+    let mut inner = key.verifying_key().encode().to_vec();
+    inner.extend_from_slice(&signature.encode());
+    aead(sig_key)
+        .encrypt(&Nonce::from([0u8; 12]), Payload { msg: &inner, aad: b"QLE1 signature block" })
+        .map_err(|_| Error::InvalidInput("encryption failed"))
+}
+
+/// Decrypt and verify a signature block; returns the signer's public key.
+fn open_signature_block(block: &[u8], sig_key: &[u8; 32], mac: &[u8; MAC_LEN], root: &[u8]) -> Option<SigningPublicKey> {
+    let inner = aead(sig_key).decrypt(&Nonce::from([0u8; 12]), Payload { msg: block, aad: b"QLE1 signature block" }).ok()?;
+    let (public, signature) = inner.split_at_checked(SIGNING_PUBLIC_KEY_LEN)?;
+    let key = ml_dsa::VerifyingKey::<MlDsa87>::decode(&public.try_into().ok()?);
+    let signature = ml_dsa::Signature::<MlDsa87>::decode(&signature.try_into().ok()?)?;
+    key.verify_with_context(&signed_message(mac, root), SIG_CONTEXT, &signature)
+        .then(|| SigningPublicKey { bytes: public.to_vec() })
+}
+
+/// SHA-384 of each plaintext chunk in a batch, fed in order into `root`.
+fn hash_batch(root: &mut Sha384, plain: &[u8], hashes: &mut Vec<u8>, threads: usize) {
+    if plain.is_empty() {
+        root.update(Sha384::digest([]));
+        return;
+    }
+    let chunks = plain.len().div_ceil(CHUNK);
+    hashes.resize(chunks * HASH_LEN, 0);
+    for_each_group(threads, chunks, plain, CHUNK, hashes, HASH_LEN, |_, group_in, group_out| {
+        for (chunk, out) in group_in.chunks(CHUNK).zip(group_out.chunks_mut(HASH_LEN)) {
+            out.copy_from_slice(&Sha384::digest(chunk));
+        }
+        true
+    });
+    root.update(&hashes[..]);
+}
+
+/// Passes through everything except the last `hold` bytes of the input, which
+/// stay in `pending` (the signature block of a signed file).
+struct Holdback<'a, R: Read> {
+    inner: &'a mut R,
+    hold: usize,
+    pending: Vec<u8>,
+    done: bool,
+}
+
+impl<R: Read> Read for Holdback<'_, R> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if self.hold == 0 {
+            return self.inner.read(out);
+        }
+        while !self.done && self.pending.len() <= self.hold && !out.is_empty() {
+            let old = self.pending.len();
+            self.pending.resize(old + out.len(), 0);
+            let n = read_full(self.inner, &mut self.pending[old..])?;
+            self.pending.truncate(old + n);
+            self.done = n < out.len();
+        }
+        let n = self.pending.len().saturating_sub(self.hold).min(out.len());
+        out[..n].copy_from_slice(&self.pending[..n]);
+        self.pending.drain(..n);
+        Ok(n)
+    }
 }
 
 fn chunk_nonce(index: u64, last: bool) -> [u8; 12] {
@@ -536,12 +685,22 @@ fn make_stanza(recipient: &PublicKey, file_key: &[u8; 32]) -> Result<Vec<u8>, Er
 /// `psk` is an optional pre-shared key of exactly 32 bytes that the reader must
 /// also supply.
 pub fn encrypt(input: &mut impl Read, output: &mut impl Write, lock: &Lock, psk: Option<&[u8]>) -> Result<(), Error> {
+    encrypt_inner(input, output, lock, psk, None)
+}
+
+/// Like [`encrypt`], and also signs the file with `signer`'s ML-DSA-87 key
+/// (SPEC section 9). Only those who can decrypt the file can see who signed it.
+pub fn encrypt_signed(input: &mut impl Read, output: &mut impl Write, lock: &Lock, psk: Option<&[u8]>, signer: &SecretKey) -> Result<(), Error> {
+    encrypt_inner(input, output, lock, psk, Some(signer))
+}
+
+fn encrypt_inner(input: &mut impl Read, output: &mut impl Write, lock: &Lock, psk: Option<&[u8]>, signer: Option<&SecretKey>) -> Result<(), Error> {
     if !check_psk(psk) {
         return Err(Error::InvalidInput("pre-shared key must be exactly 32 bytes"));
     }
     let mut file_key = Zeroizing::new([0u8; 32]);
     random(&mut file_key[..])?;
-    let flags = if psk.is_some() { FLAG_PSK } else { 0 };
+    let flags = if psk.is_some() { FLAG_PSK } else { 0 } | if signer.is_some() { FLAG_SIGNED } else { 0 };
     let mut body = MAGIC.to_vec();
     match lock {
         Lock::Recipients(recipients) => {
@@ -581,6 +740,7 @@ pub fn encrypt(input: &mut impl Read, output: &mut impl Write, lock: &Lock, psk:
     let mut current = Zeroizing::new(vec![0u8; batch]);
     let mut next = Zeroizing::new(vec![0u8; batch]);
     let mut sealed = Vec::new();
+    let (mut root, mut hashes) = (Sha384::new(), Vec::new());
     let mut current_len = read_full(input, &mut current)?;
     let mut index = 0u64;
     loop {
@@ -588,11 +748,18 @@ pub fn encrypt(input: &mut impl Read, output: &mut impl Write, lock: &Lock, psk:
         let last = next_len == 0;
         index = seal_batch(&cipher, index, last, &current[..current_len], &mut sealed, threads)?;
         output.write_all(&sealed)?;
+        if signer.is_some() {
+            hash_batch(&mut root, &current[..current_len], &mut hashes, threads);
+        }
         if last {
             break;
         }
         std::mem::swap(&mut current, &mut next);
         current_len = next_len;
+    }
+    if let Some(signer) = signer {
+        let sig_key = signature_key(&file_key, psk, &mac);
+        output.write_all(&make_signature_block(signer, &sig_key, &mac, &root.finalize())?)?;
     }
     output.flush()?;
     Ok(())
@@ -623,11 +790,35 @@ fn read_exact_or_fail(r: &mut impl Read, buf: &mut [u8]) -> Result<(), Error> {
 /// **after** earlier plaintext has been written. Callers that need all-or-nothing behaviour must
 /// write to a temporary location and discard it on error (rule R-30); the `qle`
 /// command-line tool does this.
+///
+/// If the file is signed, the signature is always verified, after the last
+/// plaintext has been written.
 pub fn decrypt(input: &mut impl Read, output: &mut impl Write, unlock: &Unlock, psk: Option<&[u8]>) -> Result<(), Error> {
+    decrypt_verified(input, output, unlock, psk, None).map(|_| ())
+}
+
+/// Like [`decrypt`], and reports who signed the file.
+///
+/// Returns the signer's public key, or `None` for an unsigned file. If
+/// `expected_sender` is given, the file must be signed by exactly that key;
+/// anything else is `DecryptionFailed`. The signature is the last thing checked,
+/// so the streaming caveat on [`decrypt`] applies: treat the output as
+/// unauthenticated until this function returns `Ok`.
+pub fn decrypt_verified(
+    input: &mut impl Read,
+    output: &mut impl Write,
+    unlock: &Unlock,
+    psk: Option<&[u8]>,
+    expected_sender: Option<&SigningPublicKey>,
+) -> Result<Option<SigningPublicKey>, Error> {
     let mut body = vec![0u8; 6];
     read_exact_or_fail(input, &mut body)?;
     let (mode, flags) = (body[4], body[5]);
-    if &body[..4] != MAGIC || flags & !FLAG_PSK != 0 || (flags & FLAG_PSK != 0) != psk.is_some() || !check_psk(psk) {
+    if &body[..4] != MAGIC || flags & !(FLAG_PSK | FLAG_SIGNED) != 0 || (flags & FLAG_PSK != 0) != psk.is_some() || !check_psk(psk) {
+        return Err(Error::DecryptionFailed);
+    }
+    let signed = flags & FLAG_SIGNED != 0;
+    if expected_sender.is_some() && !signed {
         return Err(Error::DecryptionFailed);
     }
     let mut candidates: Vec<Zeroizing<[u8; 32]>> = Vec::new();
@@ -674,15 +865,19 @@ pub fn decrypt(input: &mut impl Read, output: &mut impl Write, unlock: &Unlock, 
     }
     let mut stored_mac = [0u8; MAC_LEN];
     read_exact_or_fail(input, &mut stored_mac)?;
-    let mut payload_key = None;
+    let mut found = None;
     for file_key in &candidates {
         let (mac, key) = file_keys(file_key, psk, &body);
         if bool::from(mac.ct_eq(&stored_mac)) {
-            payload_key = Some(key);
+            found = Some((key, signature_key(file_key, psk, &mac)));
             break;
         }
     }
-    let payload_key = payload_key.ok_or(Error::DecryptionFailed)?;
+    let (payload_key, sig_key) = found.ok_or(Error::DecryptionFailed)?;
+    // A signed file ends with the signature block; keep it out of the payload.
+    let mut held = Holdback { inner: input, hold: if signed { SIG_BLOCK } else { 0 }, pending: Vec::new(), done: false };
+    let input = &mut held;
+    let (mut root, mut hashes) = (Sha384::new(), Vec::new());
 
     // SPEC section 6. One batch of look-ahead tells us which chunk is last.
     // A batch is written only after every chunk in it has verified.
@@ -698,6 +893,9 @@ pub fn decrypt(input: &mut impl Read, output: &mut impl Write, unlock: &Unlock, 
         let next_len = if current_len == batch { read_full(input, &mut next)? } else { 0 };
         let last = next_len == 0;
         index = open_batch(&cipher, index, last, &current[..current_len], &mut plain, threads)?;
+        if signed {
+            hash_batch(&mut root, &plain, &mut hashes, threads);
+        }
         output.write_all(&plain)?;
         if last {
             break;
@@ -706,5 +904,12 @@ pub fn decrypt(input: &mut impl Read, output: &mut impl Write, unlock: &Unlock, 
         current_len = next_len;
     }
     output.flush()?;
-    Ok(())
+    if !signed {
+        return Ok(None);
+    }
+    let signer = open_signature_block(&held.pending, &sig_key, &stored_mac, &root.finalize()).ok_or(Error::DecryptionFailed)?;
+    match expected_sender {
+        Some(expected) if !bool::from(expected.bytes.ct_eq(&signer.bytes)) => Err(Error::DecryptionFailed),
+        _ => Ok(Some(signer)),
+    }
 }

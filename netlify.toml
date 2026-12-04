@@ -1,6 +1,12 @@
-# The site is fully static: no build step. site/pkg is rebuilt with wasm/build.sh.
+# The site is static: no build step. site/pkg is rebuilt with wasm/build.sh.
+# One server function (netlify/functions/challenge.mjs, at /api/challenge) keeps the
+# public record of solved challenge levels in Netlify Blobs.
 [build]
   publish = "site"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
 
 [[headers]]
   for = "/*"

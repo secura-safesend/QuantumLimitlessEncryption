@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Mutex;
 
-use qle::{Error, Lock, PublicKey, SecretKey, Unlock};
+use qle::{Error, Lock, PublicKey, SecretKey, SigningPublicKey, Unlock};
 use zeroize::Zeroizing;
 
 const USAGE: &str = "\
@@ -15,6 +15,7 @@ qle - Quantum Limitless Encryption v1 (experimental, unaudited)
 usage:
   qle keygen KEYFILE                       create a secret key file, print its public key
   qle pub KEYFILE                          print the public key of a secret key file
+  qle sigpub KEYFILE                       print the signing public key of a secret key file
   qle encrypt [options] INPUT OUTPUT       encrypt a file
   qle decrypt [options] INPUT OUTPUT       decrypt a file
 
@@ -23,7 +24,10 @@ encrypt options:
   -R, --recipients-file FILE               one public key per line; # starts a comment
   -p, --password                           encrypt with a password instead
       --iterations N                       PBKDF2 iterations (default 1000000)
+  -s, --sign KEYFILE                       sign the file with your secret key file
 decrypt options:
+  -f, --from SIGNING_KEY                   require a signature by this signing public key
+                                           (the key itself, or a file containing it)
   -k, --key KEYFILE                        decrypt with this secret key file
   -p, --password                           decrypt with a password instead
 common options:
@@ -32,6 +36,9 @@ common options:
                                            instead of prompting (implies --password)
   -h, --help                               show this help
   -V, --version                            show the version
+
+A signed file is always checked when decrypted. Without --from, the signer's
+fingerprint is printed but nothing says the signer is who you expect.
 
 New passwords must be at least 12 characters. OUTPUT must not already exist.
 ";
@@ -57,6 +64,12 @@ fn run(args: &[String]) -> Res<()> {
         Some("keygen") if args.len() == 2 => keygen(&args[1]),
         Some("pub") if args.len() == 2 => {
             println!("{}", read_secret(&args[1])?.public_key().to_text());
+            Ok(())
+        }
+        Some("sigpub") if args.len() == 2 => {
+            let key = read_secret(&args[1])?.signing_public_key();
+            println!("{}", key.to_text());
+            eprintln!("fingerprint: {}", key.fingerprint());
             Ok(())
         }
         Some("-h" | "--help" | "help") => {
@@ -128,6 +141,8 @@ fn read_password(file: Option<&str>, new: bool) -> Res<Zeroizing<String>> {
 struct Options {
     recipients: Vec<PublicKey>,
     key: Option<String>,
+    sign: Option<String>,
+    from: Option<SigningPublicKey>,
     password: bool,
     password_file: Option<String>,
     iterations: Option<u32>,
@@ -152,6 +167,12 @@ fn parse(args: &[String]) -> Res<Options> {
                 }
             }
             "-k" | "--key" => o.key = Some(value()?),
+            "-s" | "--sign" => o.sign = Some(value()?),
+            "-f" | "--from" => {
+                let given = value()?;
+                let content = if given.starts_with("QLE1SIG_") { given } else { fs::read_to_string(&given).map_err(|e| format!("{given}: {e}"))? };
+                o.from = Some(SigningPublicKey::from_text(&content).map_err(text)?);
+            }
             "-p" | "--password" => o.password = true,
             "--password-file" => {
                 o.password_file = Some(value()?);
@@ -235,8 +256,8 @@ fn open_input(path: &str) -> Res<BufReader<File>> {
 
 fn encrypt(args: &[String]) -> Res<()> {
     let o = parse(args)?;
-    if o.key.is_some() {
-        return Err("--key is for decrypt".into());
+    if o.key.is_some() || o.from.is_some() {
+        return Err("--key and --from are for decrypt".into());
     }
     if o.password == !o.recipients.is_empty() {
         return Err("give either recipients or --password".into());
@@ -250,13 +271,17 @@ fn encrypt(args: &[String]) -> Res<()> {
     } else {
         Lock::Recipients(&o.recipients)
     };
-    with_output(&o.paths[1], |out| qle::encrypt(&mut input, out, &lock, psk))
+    let signer = o.sign.as_deref().map(read_secret).transpose()?;
+    with_output(&o.paths[1], |out| match &signer {
+        Some(signer) => qle::encrypt_signed(&mut input, out, &lock, psk, signer),
+        None => qle::encrypt(&mut input, out, &lock, psk),
+    })
 }
 
 fn decrypt(args: &[String]) -> Res<()> {
     let o = parse(args)?;
-    if !o.recipients.is_empty() || o.iterations.is_some() {
-        return Err("recipient and iteration options are for encrypt".into());
+    if !o.recipients.is_empty() || o.iterations.is_some() || o.sign.is_some() {
+        return Err("recipient, iteration and --sign options are for encrypt".into());
     }
     if o.password == o.key.is_some() {
         return Err("give either --key or --password".into());
@@ -271,5 +296,15 @@ fn decrypt(args: &[String]) -> Res<()> {
         password = read_password(o.password_file.as_deref(), false)?;
         Unlock::Password(password.as_bytes())
     };
-    with_output(&o.paths[1], |out| qle::decrypt(&mut input, out, &unlock, psk))
+    let mut signer = None;
+    with_output(&o.paths[1], |out| {
+        signer = qle::decrypt_verified(&mut input, out, &unlock, psk, o.from.as_ref())?;
+        Ok(())
+    })?;
+    match (signer, &o.from) {
+        (Some(_), Some(_)) => eprintln!("qle: signature verified: signed by the key given with --from"),
+        (Some(key), None) => eprintln!("qle: signed by a key with fingerprint {}; use --from to require a known sender", key.fingerprint()),
+        (None, _) => eprintln!("qle: not signed: nothing proves who sent this file"),
+    }
+    Ok(())
 }

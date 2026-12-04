@@ -19,6 +19,15 @@ for seed_hex, key in manifest["keys"].items():
     failed += not ok
     print(("PASS" if ok else "FAIL"), "keygen", seed_hex[:16])
 
+for seed_hex, key in manifest["signing_keys"].items():
+    pub = qle.signing_public_key(bytes.fromhex(seed_hex))
+    ok = (pub.hex() == key["public_key"]
+          and qle.encode_signing_public(pub) == key["public_key_text"]
+          and qle.decode_signing_public(key["public_key_text"]) == pub
+          and qle.signing_fingerprint(pub) == key["fingerprint"])
+    failed += not ok
+    print(("PASS" if ok else "FAIL"), "signing keygen", seed_hex[:16])
+
 for item in manifest["public_keys"]:
     try:
         qle.parse_public(bytes.fromhex(item["public_key"]))
@@ -31,7 +40,8 @@ for item in manifest["public_keys"]:
 for item in manifest["key_texts"]:
     text = item["text"].strip()
     try:
-        (qle.decode_public if text.startswith(qle.PUB_PREFIX) else qle.decode_secret)(text)
+        decode = {qle.PUB_PREFIX: qle.decode_public, qle.SIG_PREFIX: qle.decode_signing_public}
+        decode.get(text[:8], qle.decode_secret)(text)
         got = True
     except ValueError:
         got = False
@@ -45,19 +55,21 @@ for case in manifest["cases"]:
         "password": case["password"].encode() if case["password"] else None,
         "psk": bytes.fromhex(case["psk"]) if case["psk"] else None,
     }
+    signer = lambda key: qle.signing_public_key(bytes.fromhex(case[key])) if case.get(key) else None
     try:
-        plain = qle.decrypt(data, **kwargs)
+        plain, signed_by = qle.decrypt_verified(data, sender=signer("expect_sender"), **kwargs)
     except qle.QLEError:
         plain = None
     if case["valid"]:
         ok = (plain is not None and len(plain) == case["plaintext_len"]
-              and hashlib.sha256(plain).hexdigest() == case["plaintext_sha256"])
+              and hashlib.sha256(plain).hexdigest() == case["plaintext_sha256"]
+              and signed_by == signer("signed_by"))
     else:
         ok = plain is None
     failed += not ok
     print(("PASS" if ok else "FAIL"), case["name"])
 
-total = (len(manifest["keys"]) + len(manifest["public_keys"]) + len(manifest["key_texts"])
+total = (len(manifest["keys"]) + len(manifest["signing_keys"]) + len(manifest["public_keys"]) + len(manifest["key_texts"])
          + len(manifest["cases"]))
 print(f"{total - failed}/{total} passed")
 sys.exit(1 if failed else 0)

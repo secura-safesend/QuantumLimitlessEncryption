@@ -309,6 +309,44 @@ def cross_implementation(d):
     return "both directions"
 
 
+@scenario
+def signed_delivery(d):
+    """Signed delivery: the reader can require a known sender; forgeries and swaps fail"""
+    alice, alice_pub = keypair(d, "alice")
+    bob, bob_pub = keypair(d, "bob")
+    mallory, mallory_pub = keypair(d, "mallory")
+    (d / "alice.sig").write_text(qle("sigpub", alice) + "\n")
+    (d / "mallory.sig").write_text(qle("sigpub", mallory) + "\n")
+    (d / "contract.pdf").write_bytes(os.urandom(3_000_000))
+    qle("encrypt", "-r", bob_pub, "-r", mallory_pub, "--sign", alice, d / "contract.pdf", d / "c.qle")
+    qle("decrypt", "-k", bob, "--from", d / "alice.sig", d / "c.qle", d / "out.pdf")
+    assert sha(d / "out.pdf") == sha(d / "contract.pdf")
+    # Bob expects Alice; a file really signed by Mallory must be refused.
+    qle("encrypt", "-r", bob_pub, "--sign", mallory, d / "contract.pdf", d / "m.qle")
+    qle("decrypt", "-k", bob, "--from", d / "alice.sig", d / "m.qle", d / "m.out", ok=False)
+    # An unsigned file must be refused when a sender is required.
+    qle("encrypt", "-r", bob_pub, d / "contract.pdf", d / "u.qle")
+    qle("decrypt", "-k", bob, "--from", d / "alice.sig", d / "u.qle", d / "u.out", ok=False)
+    # Moving Alice's signature block onto another file must fail.
+    (d / "other.pdf").write_bytes(os.urandom(3_000_000))
+    qle("encrypt", "-r", bob_pub, "--sign", alice, d / "other.pdf", d / "o.qle")
+    a, b = (d / "c.qle").read_bytes(), (d / "o.qle").read_bytes()
+    (d / "mix.qle").write_bytes(b[:-7235] + a[-7235:])
+    qle("decrypt", "-k", bob, d / "mix.qle", d / "mix.out", ok=False)
+    # Stripping the signature block must fail, even without --from.
+    (d / "strip.qle").write_bytes(a[:-7235])
+    qle("decrypt", "-k", bob, d / "strip.qle", d / "strip.out", ok=False)
+    for name in ("m.out", "u.out", "mix.out", "strip.out"):
+        assert not (d / name).exists(), name
+    assert not leftovers(d)
+    # Nobody without a recipient key can tell who signed: the block is encrypted,
+    # so Alice's public key does not appear in the file.
+    import base64
+    alice_sig = base64.urlsafe_b64decode((d / "alice.sig").read_text().strip()[8:])
+    assert alice_sig[:64] not in a and len(alice_sig) == 2592
+    return "verified sender, 4 forgeries refused, signer hidden from outsiders"
+
+
 width = max(len(name) for _, name, _, _ in results)
 for ok, name, detail, seconds in results:
     print(f"{'PASS' if ok else 'FAIL'}  {name}\n      {detail} ({seconds:.1f}s)")

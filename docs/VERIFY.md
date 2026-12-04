@@ -27,12 +27,12 @@ cargo test --release --locked --manifest-path rust/Cargo.toml
 cargo test --release --locked --no-default-features --manifest-path rust/Cargo.toml
 ```
 
-The Python command ends with `58/58 passed`: 40 test files, 2 key derivations and 16
+The Python command ends with `90/90 passed`: 66 test files, 5 key derivations and 19
 key-parsing cases. The Rust commands report their tests as `ok`; one test checks the
-same 58 cases.
+same 90 cases. Both implementations sign and verify; 26 of the files test signatures.
 
-Then check that each implementation can read what the other writes, in both modes and
-with a pre-shared key:
+Then check that each implementation can read what the other writes, in both modes,
+with a pre-shared key, and signed:
 
 ```bash
 cargo build --release --locked --manifest-path rust/Cargo.toml
@@ -42,7 +42,7 @@ cargo build --release --locked --manifest-path rust/Cargo.toml
 python3 reference/python/interop_test.py rust/target/release/qle
 ```
 
-This ends with `interop: 43 checks passed`. These commands run in CI on every push
+This ends with `interop: 55 checks passed`. These commands run in CI on every push
 (`.github/workflows/verify.yml`), together with a linter, a dependency advisory scan and
 a WebAssembly build.
 
@@ -51,7 +51,7 @@ a WebAssembly build.
 | Claim | Where to check |
 |---|---|
 | Exact byte format and key schedule | [`SPEC.md`](SPEC.md) |
-| The code does what the spec says | `reference/python/qle.py` (about 350 lines, sections cited) |
+| The code does what the spec says | `reference/python/qle.py` (about 480 lines, sections cited) |
 | Known weaknesses, the rule for each, and what enforces it today | [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) |
 | What is and is not protected | [`THREAT-MODEL.md`](THREAT-MODEL.md) |
 | What the code depends on | [`DEPENDENCIES.md`](DEPENDENCIES.md) |
@@ -70,6 +70,18 @@ python3 reference/python/qle.py encrypt "$(python3 reference/python/qle.py pub /
 ```bash
 python3 reference/python/qle.py decrypt /tmp/qle-demo.key /tmp/qle-demo.qle /tmp/qle-demo.md
 ```
+
+## 4. Measure the speed
+
+```bash
+cargo run --release --locked --manifest-path rust/Cargo.toml --example bench
+```
+
+This encrypts and decrypts 1 GiB in memory. On the 4-core cloud machine used during
+development it reported about 3.7 GiB per second for encryption and decryption, and
+about 1.1 GiB per second for encrypting and signing. Signing is slower because every
+chunk is also hashed with SHA-384, which that machine's processor does not accelerate.
+Your numbers will differ.
 
 ## What is not verifiable yet
 

@@ -15,6 +15,8 @@ drive, an email, a USB stick, a network.
 | Harvest-now, decrypt-later resistance | A file recorded today stays confidential against a future quantum computer, as long as ML-KEM-1024 holds. |
 | Hedged key exchange | Confidentiality holds if **either** ML-KEM-1024 **or** P-384 ECDH is unbroken. |
 | Key commitment | A file cannot be crafted to decrypt to different contents under different keys (R-20). |
+| Sender authentication (signed files) | If the sender signs and the reader names the sender's signing key, the content was signed by that key, for this exact file. Another recipient of the file cannot alter it or pass it on as if it were addressed to someone else (R-41, R-42). |
+| Sender privacy (signed files) | Only those who can decrypt a signed file learn who signed it (R-44). |
 
 ## The attacker we design for
 
@@ -33,9 +35,12 @@ The attacker can:
 |---|---|
 | A compromised device | Malware on the machine that encrypts or decrypts sees the plaintext and the keys. No file format can prevent this. |
 | A stolen secret key | It decrypts every file ever sent to it; QLE has no forward secrecy (R-33). Protect key files and rotate keys. |
-| Forgery by the sender's impersonator | QLE v1 does not authenticate the sender. Anyone with your public key can encrypt a file to you (R-32). Verify the source another way until signatures are added. |
+| Unsigned files | Anyone with your public key can encrypt a file to you. An unsigned file proves nothing about who sent it (R-32). |
+| Signed by whom? | A signature proves which key signed, not which person. If you do not tell the reader which sender to expect, any key will do, including an attacker's (R-45). Get signing keys through a channel you trust. |
+| Deniability | A signature is lasting proof. A recipient can show others that the signer signed the content. |
+| A break of ML-DSA-87 | Signatures use one algorithm. If it is broken, signatures can be forged; file contents stay confidential. |
 | Weak passwords | PBKDF2 only slows guessing. A guessable password will be guessed (R-25, R-27). Prefer keys or long random passphrases. |
-| Metadata | File length, recipient count, and the fact that QLE is in use are visible (R-34). File names and timestamps are outside the format. |
+| Metadata | File length, recipient count, whether the file is signed, and the fact that QLE is in use are visible (R-34). File names and timestamps are outside the format. |
 | Traffic analysis | When and between whom files move is not hidden. |
 | Physical side channels | Power, electromagnetic and fault attacks on the decrypting device are out of scope (R-07). |
 | Timing side channels in dependencies | QLE relies on its cryptographic libraries being constant-time; this is not yet verified by tooling (R-03, R-05). |
@@ -50,10 +55,12 @@ QLE's guarantees hold only if all of these are true:
 1. The operating system's random generator is sound (R-11).
 2. At least one of ML-KEM-1024 and P-384 ECDH is secure, **or** a pre-shared key is used
    and stays secret (R-01, R-38).
-3. AES-256-GCM, HMAC-SHA-384, HKDF-SHA-384 and SHA-384 are secure.
+3. AES-256-GCM, HMAC-SHA-384, HKDF-SHA-384 and SHA-384 are secure. For signatures,
+   ML-DSA-87 is secure.
 4. The implementation and its libraries are correct and constant-time.
 5. The recipient's public key really belongs to the intended recipient. QLE has no
-   public-key infrastructure; you must obtain keys through a channel you trust.
+   public-key infrastructure; you must obtain keys through a channel you trust. The
+   same holds for a sender's signing public key.
 6. The devices that encrypt and decrypt are not compromised.
 
 ## Streaming caveat
@@ -61,5 +68,7 @@ QLE's guarantees hold only if all of these are true:
 The Rust library writes plaintext in batches, each only after it has been verified. If
 a later part of the file has been tampered with, decryption fails **after** earlier
 plaintext has been written. The `qle` command-line tool hides this by writing to a
-temporary file and discarding it on failure. Library users who need all-or-nothing
+temporary file and discarding it on failure. A signature is checked last of all, so
+this matters for signed files too: no output should be trusted until decryption has
+returned success. Library users who need all-or-nothing
 behaviour must do the same (R-30).

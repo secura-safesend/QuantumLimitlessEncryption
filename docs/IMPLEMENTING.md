@@ -1,7 +1,7 @@
 # Implementing QLE in your own system
 
 QLE needs only standard building blocks, so you can implement it in any language
-with a modern cryptographic library. The Python reference is about 350 lines; the Rust
+with a modern cryptographic library. The Python reference is about 480 lines; the Rust
 library in `rust/src/lib.rs` shows a streaming implementation.
 
 ## What your library must provide
@@ -13,6 +13,7 @@ library in `rust/src/lib.rs` shows a streaming implementation.
 | AES-256-GCM | 12-byte nonce, 16-byte tag, associated data |
 | HKDF-SHA-384, HMAC-SHA-384, SHA-384 | Separate Extract and Expand calls are needed |
 | PBKDF2-HMAC-SHA-512 | Only for password mode |
+| ML-DSA-87 (FIPS 204) | Only for signatures. Key generation **from a 32-byte seed**; sign and verify with a context string |
 | A secure random generator | From the operating system |
 
 Known to work: OpenSSL 3.5 or later (and anything built on it), RustCrypto, AWS-LC.
@@ -32,6 +33,12 @@ make it one; see "Standards status" in the specification.
 4. **Encrypt** — [SPEC section 7](SPEC.md#7-encryption). Check: the Python reference
    decrypts your output, and you decrypt its output. `reference/python/interop_test.py`
    shows how this is automated for the Rust tool.
+5. **Signatures** — [SPEC section 9](SPEC.md#9-sender-signature-optional). Even a
+   reader that never needs to know the sender must do this: a signed file whose
+   signature has not been verified MUST NOT be accepted. Check: your signing public
+   keys match `signing_keys`, every `sig-ok-*` vector reports the listed signer, and
+   every `sig-bad-*` vector fails. If your library has no ML-DSA-87, reject every file
+   with the signed flag.
 
 ## Checklist before you ship
 
@@ -48,14 +55,20 @@ make it one; see "Standards status" in the specification.
 - [ ] Key text decoding is strict: canonical unpadded base64url only.
 - [ ] An invalid stanza is skipped, not fatal.
 - [ ] Output files are created privately and never overwrite an existing file.
-- [ ] All 58 vector checks pass in your CI.
+- [ ] A signed file is never accepted without verifying its signature block.
+- [ ] With an expected sender: unsigned files and files signed by any other key fail.
+- [ ] Without an expected sender: the caller is told who signed, or that nobody did.
+- [ ] Signing uses the hedged (randomised) mode with the context string `QLE1`.
+- [ ] All 90 vector checks pass in your CI.
 
 ## API shape we recommend
 
 ```
 encrypt(plaintext, recipients = [public_key, ...], psk = optional)   -> bytes
 encrypt(plaintext, password = ..., psk = optional)                   -> bytes
+encrypt(..., signer = secret_key)                                    -> signed bytes
 decrypt(bytes, secret_key | password, psk = optional)                -> plaintext or one error
+decrypt(..., expected_sender = signing_public_key)                   -> plaintext and signer, or one error
 ```
 
 Do not expose nonces, chunk sizes, iteration counts below the minimum, or algorithm

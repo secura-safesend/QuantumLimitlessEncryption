@@ -105,7 +105,7 @@ Their issue lists are in the git history of this file.
 | 8.5 | A malicious sender gives different recipients different content. | R-20: one file key, committed by the header MAC. | Design |
 | 8.6 | Streaming readers act on early chunks before the whole file is verified. | R-30: documented in the spec and threat model. The `qle` tool writes to a temporary file and discards it on failure; library callers must do the same. | Accepted |
 | 8.7 | Parser bugs: integer overflow, unbounded allocation, malformed lengths. | R-31: fixed-size fields wherever possible, strict limits on the rest, memory-safe languages, and fuzzing. | Impl |
-| 8.8 | No sender authentication: anyone can encrypt to a recipient. | R-32: v1 is confidentiality-only and says so. ML-DSA-87 signatures are planned for v1.1. | Accepted |
+| 8.8 | No sender authentication: anyone can encrypt to a recipient. | R-32: a sender can sign a file with ML-DSA-87 (section 8a). An unsigned file still proves nothing about its origin, and the tool says so on every decryption. | Design |
 | 8.9 | No forward secrecy: a stolen private key decrypts all past files. | R-33: inherent to file encryption; documented in the threat model. | Accepted |
 | 8.10 | File size and recipient count are visible. | R-34: documented; optional padding is planned. | Accepted |
 | 8.11 | Keys linger in memory, swap or crash dumps. | R-35: the Rust library wipes the secrets it holds directly and enables wiping in its ML-KEM and AES-GCM libraries. Some intermediate values inside dependencies (for example the HKDF state) are not wiped. Not possible in Python or browsers. | Impl |
@@ -113,6 +113,23 @@ Their issue lists are in the git history of this file.
 | 8.13 | Downgrade to a weaker algorithm through negotiation. | R-22: there is exactly one algorithm set and nothing is negotiated; the format version is the magic value. | Design |
 | 8.13a | A future break of every public-key algorithm in QLE. | R-38: optional pre-shared key mixed into key derivation; the file stays secure while that key is secret. | Design |
 | 8.14 | Supply-chain compromise of a dependency. | R-37: pinned versions with lock files, an automated advisory check, and a table of each direct dependency ([`DEPENDENCIES.md`](DEPENDENCIES.md)). | Impl |
+
+## 8a. Sender signatures (ML-DSA-87, FIPS 204)
+
+| # | Known issue | QLE rule | Status |
+|---|---|---|---|
+| 8a.1 | Deterministic lattice signatures are easier to attack with faults and power analysis, because the same message always gives the same internal values. | R-39: only the hedged mode of FIPS 204 is used, with fresh randomness from the operating system for every signature. | Design |
+| 8a.2 | A signature made for one purpose is replayed in another protocol that uses the same key. | R-40: the FIPS 204 context string is `QLE1` and the signed message starts with the label `QLE1 signed file`. The pre-hash variant (HashML-DSA) is not used. | Design |
+| 8a.3 | Sign-then-encrypt "surreptitious forwarding": a recipient decrypts a signed message and re-encrypts it to someone else, who believes the sender wrote to them. | R-41: the signature covers the header MAC, which is unique to one file and its file key. A re-encrypted file has a new header, and the signature does not verify. | Design |
+| 8a.4 | A recipient knows every symmetric key in the file, so authenticated encryption alone does not stop them from changing the content and passing it on to the other recipients. | R-42: the signature covers a hash of the plaintext (a SHA-384 hash of the SHA-384 hash of each chunk), not just the keys. | Design |
+| 8a.5 | Signature stripping: the attacker removes the signature so the file looks like an ordinary unsigned one. | R-43: the "signed" flag is covered by the header MAC, and a signed file without exactly one valid block is rejected. | Design |
+| 8a.6 | A signature in the clear tells every observer who sent the file, and lets them test guesses about its content. | R-44: the signer's public key and the signature are encrypted under a key only readers of the file can derive. Outsiders see that a file is signed, and nothing else. | Design |
+| 8a.7 | A reader accepts "validly signed by someone" as if it meant "signed by the person I expect". An attacker replaces the file with one signed by their own key, or with an unsigned one. | R-45: the reader can name the expected sender; then an unsigned file, or one signed by any other key, fails. Without it, the tool prints the signer's fingerprint and a warning. Which key belongs to whom is outside the format. | Accepted |
+| 8a.8 | Only one signature algorithm: there is no classical signature alongside ML-DSA-87, unlike the hybrid key exchange. | Accepted to keep the format small. A break of ML-DSA-87 allows forged signatures; it does not expose any file's content. CNSA 2.0 also specifies ML-DSA-87 alone. | Accepted |
+| 8a.9 | Signatures are transferable proof: a recipient can show a third party that the signer signed the content. There is no deniability. | Documented in the specification. | Accepted |
+| 8a.10 | The signing key and the decryption key come from the same 32-byte seed, so one stolen file loses both. | Accepted: each is derived under its own HKDF label, so neither reveals the other, and one file is easier to protect than two. | Accepted |
+| 8a.11 | A streaming reader has released the plaintext before it reaches the signature at the end of the file. | R-30 applies unchanged: the `qle` tool writes to a private temporary file and discards it if the signature fails. | Accepted |
+| 8a.12 | Implementation bugs and timing leaks in ML-DSA libraries (rejection sampling, hint decoding). The Rust library used here is young and marks itself as unaudited. | Two independent implementations (OpenSSL and RustCrypto) must agree on every signed vector, including 17 that must be rejected; pinned versions; advisory scan in CI. Constant-time behaviour is **not** verified (R-03). | Impl |
 
 ## 9. What enforces each rule today
 
@@ -127,9 +144,16 @@ means `rust/tests/`. **NOT YET** means nothing automated enforces the rule.
 | R-06 | One error value in both implementations; every `bad-*` vector must return it. Timing equality is **NOT YET** measured |
 | R-08 | The `public_keys` list in the manifest (ML-KEM key with a coefficient not below q, wrong lengths); vector `bad-kem-ciphertext`. Relies on the ML-KEM library's checks |
 | R-09, R-20 | Vectors `bad-header-mac`, `bad-wrapped-key`, `bad-unknown-flag`; Rust test `every_single_bit_flip_is_rejected` |
+| R-32, R-45 | Vectors `sig-ok-*`, `sig-bad-wrong-sender`, `sig-bad-unsigned-expected`; interop and end-to-end tests of `--sign` and `--from` |
+| R-39 | Code review only: the Rust library draws 32 random bytes per signature; the Python reference uses its library's default hedged mode |
+| R-40 | Vectors `sig-bad-context`, `sig-bad-label`, `sig-bad-flat-hash` (correctly encrypted blocks whose signature was made the wrong way) |
+| R-41 | Vector `sig-bad-forwarded`; Rust test `signed_file_tampering_is_rejected` (a block moved between two files from the same signer to the same reader) |
+| R-42 | Vectors `sig-bad-content-swapped`, `sig-bad-chunks-reordered` (content re-encrypted by a recipient under the file's own keys) |
+| R-43 | Vectors `sig-bad-flag-cleared`, `sig-bad-flag-cleared-block-removed`, `sig-bad-block-missing`, `sig-bad-flag-set-no-block`, `sig-bad-block-truncated`, `sig-bad-trailing-byte` |
+| R-44 | End-to-end test: the signer's public key does not appear in a signed file. That the encrypted block leaks nothing else is by design, not by test |
 | R-10 | Key format (seed only); key-derivation checks in the vector manifest |
 | R-11, R-15, R-15a | Code review only. The API takes no nonce, key or salt from callers |
-| R-12 | 58 vector checks (40 files, 2 key derivations, 16 key-parsing cases) run by Python and Rust; 43 interop checks. Official NIST ML-KEM vectors are **NOT YET** included |
+| R-12 | 90 vector checks (66 files, 5 key derivations, 19 key-parsing cases) run by Python and Rust; 55 interop checks. Official NIST ML-DSA vectors are **NOT YET** included. Official NIST ML-KEM vectors are **NOT YET** included |
 | R-16, R-17, R-18 | Constants in the spec and code. The chunk-count limit is **NOT YET** tested (it needs a 256 TiB input) |
 | R-19, R-19a | Rust decrypts a batch fully before releasing it. The pure-Rust AES is a constant-time bitsliced implementation when hardware AES is unavailable; this is the library's property and is **NOT YET** verified here |
 | R-23, R-24 | Fixed labels in the spec; vectors |
