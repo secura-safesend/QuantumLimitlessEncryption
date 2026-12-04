@@ -8,7 +8,13 @@ jobs:
   python-reference:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout cannot fetch from a SHA-256 object-format repository,
+      # so clone with plain git.
+      - name: Check out
+        run: |
+          git clone --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" .
+          git fetch --depth 1 origin "${{ github.ref }}"
+          git checkout --detach FETCH_HEAD
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -17,5 +23,11 @@ jobs:
   rust-independent:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout cannot fetch from a SHA-256 object-format repository,
+      # so clone with plain git.
+      - name: Check out
+        run: |
+          git clone --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" .
+          git fetch --depth 1 origin "${{ github.ref }}"
+          git checkout --detach FETCH_HEAD
       - run: cargo run --release --locked --manifest-path reference/rust/Cargo.toml -- vectors
