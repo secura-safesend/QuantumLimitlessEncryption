@@ -1,0 +1,53 @@
+# Implementing QLE in your own system
+
+QLE needs only standard building blocks, so you can implement it in any language
+with a modern cryptographic library. The Python reference is about 300 lines.
+
+## What your library must provide
+
+| Building block | Notes |
+|---|---|
+| ML-KEM-1024 (FIPS 203) | Key generation **from a 64-byte seed**, encapsulate, decapsulate |
+| ECDH on P-384 | Private key from a scalar; uncompressed point import with on-curve validation |
+| AES-256-GCM | 12-byte nonce, 16-byte tag, associated data |
+| HKDF-SHA-384, HMAC-SHA-384, SHA-384 | Separate Extract and Expand calls are needed |
+| PBKDF2-HMAC-SHA-512 | Only for password mode |
+| A secure random generator | From the operating system |
+
+Known to work: OpenSSL 3.5 or later (and anything built on it), RustCrypto.
+For government use, call a FIPS 140-3 validated module instead of a general library.
+
+## Steps
+
+1. **Keys** — [SPEC section 3](SPEC.md#3-keys). Derive the key pair from the 32-byte
+   seed. Check: your public keys match `keys` in `vectors/manifest.json`.
+2. **Decrypt first** — [SPEC sections 4 to 6 and 8](SPEC.md#8-decryption). Check: every
+   `ok-*` vector decrypts to the listed SHA-256.
+3. **Reject bad input.** Check: every `bad-*` vector fails. Each one targets a specific
+   mistake; the `note` field in the manifest says which.
+4. **Encrypt** — [SPEC section 7](SPEC.md#7-encryption). Check: the Python reference
+   decrypts your output, and you decrypt its output.
+
+## Checklist before you ship
+
+- [ ] One generic error for every decryption failure; no "wrong password" versus "corrupt file".
+- [ ] Constant-time comparison for the header MAC.
+- [ ] `iterations` range checked **before** running PBKDF2.
+- [ ] Ephemeral P-384 points validated: 97 bytes, leading `0x04`, on the curve.
+- [ ] Unknown flag bits and modes rejected.
+- [ ] No plaintext released from a chunk whose tag has not verified.
+- [ ] Trailing bytes after the final chunk rejected.
+- [ ] Fresh file key, ephemeral key, encapsulation and salt for every file; never caller-supplied.
+- [ ] Secrets wiped from memory where the language allows.
+- [ ] All 39 vectors pass in your CI.
+
+## API shape we recommend
+
+```
+encrypt(plaintext, recipients = [public_key, ...], psk = optional)   -> bytes
+encrypt(plaintext, password = ..., psk = optional)                   -> bytes
+decrypt(bytes, secret_key | password, psk = optional)                -> plaintext or one error
+```
+
+Do not expose nonces, chunk sizes, iteration counts below the minimum, or algorithm
+choices to callers.

@@ -45,9 +45,8 @@ Last reviewed: 2026-12-04.
 
 | # | Known issue | QLE rule | Status |
 |---|---|---|---|
-| 3.1 | Naive combiners (hash only the two secrets) are not secure in general. | R-13: QLE uses a published combiner that binds both ciphertexts and both public keys into the secret; no custom design. | Design |
-| 3.2 | The candidate combiners (CFRG hybrid-KEMs draft, HPKE post-quantum draft) are still Internet-Drafts and may change. | R-14: the spec pins one exact draft version and embeds its test vectors. Any later change means a new QLE version number, never a silent change. | Design |
-| 3.3 | The draft combiners use SHA-3. SHA-3 is FIPS-approved (FIPS 202) but is not on the NSA CNSA 2.0 list, which names SHA-384 and SHA-512. | R-14a: open decision; see section 10. | Open |
+| 3.1 | Naive combiners (hash only the two secrets) are not secure in general. | R-13: the combiner hashes both shared secrets and binds both ciphertexts and the full recipient public key (SPEC 5.1). | Design |
+| 3.2 | The IETF hybrid-KEM combiners are still Internet-Drafts, and use SHA-3, which is outside the CNSA 2.0 list. QLE therefore uses its own SP 800-56C-style HKDF-SHA-384 combiner. | R-14: this combiner is simple and follows a NIST pattern, but it is QLE-specific and has no published proof. It is a priority item for external review. | Accepted |
 | 3.4 | The NSA does not require hybrids and has said it wants standalone ML-KEM-1024; its concern is complexity, not security. European agencies require hybrids. | R-01 stands: QLE is hybrid. See section 10 for the trade-off. | Accepted |
 
 ## 4. AES-256-GCM (bulk cipher, FIPS 197 and NIST SP 800-38D)
@@ -57,6 +56,7 @@ Last reviewed: 2026-12-04.
 | 4.1 | Nonce reuse under one key is catastrophic: it reveals plaintext differences and the authentication key, allowing unlimited forgeries. | R-15: every file has a fresh random 256-bit file key; the nonce is a chunk counter, never random and never caller-supplied. | Design |
 | 4.2 | Not key-committing: one ciphertext can be valid under several keys ("invisible salamanders", partitioning-oracle password attacks). | R-20: header MAC (HMAC-SHA-384) commits to the file key before any chunk is opened. | Design |
 | 4.3 | One message is limited to about 64 GiB. | R-16: fixed 64 KiB chunks, far below the limit. | Design |
+| 4.3a | The file key is wrapped with an all-zero nonce. | Safe only because each wrap key is used once (fresh ephemeral key, encapsulation or salt per file). R-15a: these values are never caller-supplied. | Design |
 | 4.4 | Limits on the number of encryptions per key; counter overflow for huge files. | R-17: maximum chunk count is fixed in the spec; writers and readers must fail at the limit. | Impl |
 | 4.5 | Truncated tags weaken authentication sharply. | R-18: the full 128-bit tag is mandatory. | Design |
 | 4.6 | Without hardware AES and carry-less multiply, table-based software leaks keys through cache timing. | R-19a: hardware acceleration is used where present; otherwise only a constant-time (bitsliced) implementation is allowed. | Impl |
@@ -126,10 +126,9 @@ We cannot list what nobody has found. These measures bound the harm:
 
 ## 10. Open items and decisions
 
-- **Combiner hash (3.3).** Either adopt a draft combiner as published (SHA-3 based,
-  FIPS-approved but outside the CNSA 2.0 list), or use the NIST SP 800-56C approach with
-  SHA-384 and bind ciphertexts and public keys ourselves. The first is less custom; the
-  second matches the NSA list exactly.
+- **Combiner (3.2).** QLE v1 uses its own HKDF-SHA-384 combiner to stay inside the
+  CNSA 2.0 hash list. The alternative is to adopt an IETF draft combiner (SHA-3 based)
+  once one is published as an RFC.
 - **Hybrid versus standalone ML-KEM-1024 (3.4).** Current choice: hybrid. Switching to
   standalone would match the NSA's stated preference but remove the safety net against
   an ML-KEM flaw or implementation bug.
