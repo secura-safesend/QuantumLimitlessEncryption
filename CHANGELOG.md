@@ -39,6 +39,24 @@ Once the format is declared stable, any incompatible change will use a new magic
 - `qle encrypt --sign`, `qle decrypt --from` and `qle sigpub`; `encrypt_signed` and
   `decrypt_verified` in the Rust library; `signer=` and `decrypt_verified` in Python.
 
+### Reviewed against the December 2026 disclosures
+
+An AI-assisted review, like the others in this file; not an independent expert review.
+
+- Added [`docs/THREAT-REVIEW-2026-12.md`](docs/THREAT-REVIEW-2026-12.md): how QLE stands
+  against the encryption news of 2025 and 2026, including the undisclosed classical
+  weakness announced on 2 to 5 December 2026 and the AI-found quantum attack on
+  structured lattices, with prioritised recommendations. No primitive QLE uses was found
+  broken or weakened at its parameters; the main gap is unverified implementation
+  assurance.
+- The known-issues register records these events and the guidance that followed (new
+  items 1.7, 1.8, 2.11, 3.5 and 8a.13; updates to 1.1, 2.1, 2.9, 3.2, 3.4, 4.5, 6.1,
+  8.7, 8a.8, 8a.12, R-37 and sections 10 and 11).
+- `docs/DEPENDENCIES.md`: the floor for `crypto-bigint` is 0.7.9, because 0.7.6 to
+  0.7.8, the first releases with the RUSTSEC-2026-0387 fix, were yanked. The pinned
+  0.7.11 was already correct.
+- No change to the format, the code or the dependencies.
+
 ### Fixed after a pre-release audit
 
 The reviews named in this file were AI-assisted reviews arranged by the authors. None

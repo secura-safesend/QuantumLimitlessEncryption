@@ -8,8 +8,8 @@ any of them**; treat every entry as unaudited until a report is cited here.
 
 | Crate | Used for | Notes |
 |---|---|---|
-| `ml-kem` (RustCrypto) | ML-KEM-1024 | Pure Rust. Audit status unconfirmed |
-| `ml-dsa` (RustCrypto) | ML-DSA-87 sender signatures | Pure Rust, version 0.1. Young; audit status unconfirmed |
+| `ml-kem` (RustCrypto) | ML-KEM-1024 | Pure Rust. Its README states that it has never been independently audited |
+| `ml-dsa` (RustCrypto) | ML-DSA-87 sender signatures | Pure Rust, version 0.1. Young; audit status unconfirmed. The pinned 0.1.2 includes the fixes for RUSTSEC-2025-0144, GHSA-5x2r-hc65-25f9 and GHSA-h37v-hp6w-2pp8 |
 | `p384` (RustCrypto) | ECDH on P-384, point validation | Pure Rust. Audit status unconfirmed |
 | `aws-lc-rs` | AES-256-GCM for payload chunks (default `fast-aes` feature, native only) | Rust wrapper around AWS-LC (C and assembly). A FIPS-validated build of AWS-LC exists, but QLE does not use or claim it |
 | `aes-gcm` (RustCrypto) | AES-256-GCM for the file-key wrap; payload chunks without `fast-aes` and in WebAssembly | Pure Rust. Audit status unconfirmed |
@@ -18,12 +18,14 @@ any of them**; treat every entry as unaudited until a report is cited here.
 | `subtle` | Constant-time comparison | |
 | `zeroize` | Wiping secrets from memory | |
 | `base64` | The text form of keys, including the secret key | Not written to run in constant time |
-| `crypto-bigint` (RustCrypto, through `p384`) | Reducing a 56-byte secret to a P-384 scalar | Version 0.7.6 or later, which fixes timing advisory RUSTSEC-2026-0387 |
+| `crypto-bigint` (RustCrypto, through `p384`) | Reducing a 56-byte secret to a P-384 scalar | Version 0.7.9 or later. Timing advisory RUSTSEC-2026-0387 was first fixed in 0.7.6, but 0.7.6 to 0.7.8 were yanked |
 | `ctrlc`, `rpassword`, `unicode-normalization` | Used only by the command-line tool: clean-up on interrupt, password prompt, password normalisation. The tool and the library are one crate, so these are also built when the library is used natively, though not for WebAssembly | Not cryptographic |
 
 The full, pinned dependency sets are in `rust/Cargo.lock`, `wasm/Cargo.lock` and
 `rust/fuzz/Cargo.lock` (fuzzing only). `cargo audit` checks all three against the
-RustSec advisory database in CI.
+RustSec advisory database in CI, on every push. It does not see advisories published only
+in GitHub's database: four such advisories concern crates in the tree (two in `ml-dsa`,
+one each in `cmov` and `block-buffer`), and all four are fixed in the pinned versions.
 
 ## Website server function (`netlify/`)
 

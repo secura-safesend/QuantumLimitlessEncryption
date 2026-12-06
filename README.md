@@ -144,6 +144,7 @@ dependency.
 | [`docs/VERIFY.md`](docs/VERIFY.md) | How to check every claim from this repository |
 | [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md) | What QLE protects, against whom, and what it leaves to you |
 | [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) | Known weaknesses of each building block, the rule for each, and what enforces it today |
+| [`docs/THREAT-REVIEW-2026-12.md`](docs/THREAT-REVIEW-2026-12.md) | How QLE stands against the encryption news of 2025 and 2026, including the December 2026 disclosures, and what to do next |
 | [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) | The cryptographic libraries each implementation relies on |
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed, and the stability policy |
 | [`SECURITY.md`](SECURITY.md) | How to report a vulnerability |
