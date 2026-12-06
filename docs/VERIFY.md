@@ -35,10 +35,11 @@ cargo test --release --locked --manifest-path rust/Cargo.toml
 cargo test --release --locked --no-default-features --manifest-path rust/Cargo.toml
 ```
 
-The Python command ends with `total: 261/261 passed`: 97 checks for version 1 (69 test
-files, 5 key derivations and 23 key-parsing cases) and 164 for version 2 (97 test files,
-5 key derivations and 62 key-parsing cases). The Rust commands report their tests as
-`ok`; one test checks the same 261 cases. Both implementations sign and verify; 27 of
+The Python command ends with `total: 290/290 passed`: 113 checks for version 1 (81 test
+files, 5 key derivations and 27 key-parsing cases) and 177 for version 2 (106 test files,
+5 key derivations and 66 key-parsing cases). Both it and the Rust test that checks the
+same 290 cases fail if a manifest lists a different number of checks, or a test file is
+not in its manifest. The Rust commands report their tests as `ok`. Both implementations sign and verify; 27 of
 the version 1 files and 43 of the version 2 files test signatures, ten of the version 2
 ones each a different way an ECDSA signature or key can be wrong.
 
@@ -80,7 +81,7 @@ python3 reference/python/interop_test.py rust/target/release/qle
 python3 tests/e2e.py rust/target/release/qle
 ```
 
-These end with `interop: 129 checks passed` and `e2e: 18/18 scenarios passed`. All
+These end with `interop: 133 checks passed` and `e2e: 18/18 scenarios passed`. All
 of the commands in this section run in CI on every push and every week
 (`.github/workflows/verify.yml`): the Rust tests, the interoperability check and the
 end-to-end scenarios on x86-64 Linux, aarch64 Linux and aarch64 macOS, and the Python

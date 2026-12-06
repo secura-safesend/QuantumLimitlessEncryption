@@ -62,8 +62,8 @@ been independently reviewed the honest answer for production use is age.
 
 ## Verify it yourself
 
-Two implementations must agree on 261 test-vector checks (97 for version 1 and 164 for
-version 2: 166 files, 10 key derivations and 85 key-parsing cases), and each must read
+Two implementations must agree on 290 test-vector checks (113 for version 1 and 177 for
+version 2: 187 files, 10 key derivations and 93 key-parsing cases), and each must read
 what the other writes. The libraries underneath are also checked against NIST's own
 ML-KEM-1024 and ML-DSA-87 vectors, the FrodoKEM team's known answers and 2,272 cases of
 Project Wycheproof. You need Python 3.12 or later, Rust 1.89 or later, and a C compiler:
@@ -182,8 +182,8 @@ rust/               Rust library and `qle` command-line tool (streaming; files u
 rust/fuzz/          coverage-guided fuzz targets
 rust/ct/            constant-time checks under Valgrind
 tests/              end-to-end tests of the tool and tests of the server function
-vectors/            version 1 test files (20 valid, 49 that must be rejected) and manifest.json;
-                    vectors/v2/ the same for version 2 (21 and 76); NIST's, the FrodoKEM
+vectors/            version 1 test files (25 valid, 56 that must be rejected) and manifest.json;
+                    vectors/v2/ the same for version 2 (24 and 82); NIST's, the FrodoKEM
                     team's and Project Wycheproof's vectors
 ```
 

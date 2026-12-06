@@ -91,18 +91,30 @@ fn check_manifest(dir: &str, format: Format) -> usize {
         }
         checked += 1;
     }
+    // Every .qle file in the folder is listed, once, so a vector dropped from the
+    // manifest is noticed.
+    let mut listed: Vec<&str> = manifest["cases"].as_array().unwrap().iter().map(|case| case["file"].as_str().unwrap()).collect();
+    listed.sort_unstable();
+    let mut on_disk: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.ends_with(".qle"))
+        .collect();
+    on_disk.sort_unstable();
+    assert_eq!(listed, on_disk, "the files in {dir} and its manifest differ");
     checked
 }
 
+// The same numbers as reference/python/verify_vectors.py: update both when
+// vectors are added.
 #[test]
 fn version_1_vectors() {
-    assert_eq!(check_manifest(&vectors_dir(), Format::V1), 97);
+    assert_eq!(check_manifest(&vectors_dir(), Format::V1), 113);
 }
 
 #[test]
 fn version_2_vectors() {
-    let checked = check_manifest(&format!("{}/v2", vectors_dir()), Format::V2);
-    assert!(checked >= 60, "only {checked} version 2 checks");
+    assert_eq!(check_manifest(&format!("{}/v2", vectors_dir()), Format::V2), 177);
 }
 
 fn message(len: usize) -> Vec<u8> {

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Generate the QLE v1 test vectors in ../../vectors.
 
-Encryption uses fresh randomness, so re-running this produces different (equally
-valid) files. The committed vectors are the canonical ones; do not regenerate
-them unless the format changes.
+This makes the manifest anew. The whole set is made by this script, then
+gen_signature_vectors.py, then gen_added_vectors.py, which add to it: run all
+three, in that order. Encryption uses fresh randomness, so re-running this
+produces different (equally valid) files. The committed vectors are the
+canonical ones; do not regenerate them unless the format changes.
 """
 import hashlib
 import json
@@ -56,14 +58,15 @@ def add(name, data, expect, note, *, seed=None, password=None, psk=None):
 
 
 def raw_recipient_file(plaintext, *, flags=0, psk=None, count=None, stanza_edit=None,
-                       payload_fn=None):
-    """Build a recipient-mode file for PUB_A by hand, with optional defects."""
+                       payload_fn=None, magic=qle.MAGIC, mode=qle.MODE_RECIPIENT):
+    """Build a recipient-mode file for PUB_A by hand, with optional defects; the
+    header MAC always fits."""
     file_key = os.urandom(32)
     stanza = qle.make_stanza(PUB_A, file_key)
     if stanza_edit:
         stanza = stanza_edit(stanza)
     n = 1 if count is None else count
-    body = qle.MAGIC + bytes([qle.MODE_RECIPIENT, flags]) + n.to_bytes(2, "big") + stanza
+    body = magic + bytes([mode, flags]) + n.to_bytes(2, "big") + stanza
     mac, payload_key = qle.file_keys(file_key, psk, body)
     payload = (payload_fn or qle.seal_payload)(payload_key, plaintext)
     return body + mac + payload
@@ -110,8 +113,11 @@ H = 8 + qle.STANZA_LEN  # header body length for one recipient
 P = H + qle.MAC_LEN     # payload offset
 C = qle.CHUNK + qle.TAG
 add("bad-wrong-key", good, None, "valid file, but the key is not a recipient", seed=SEED_C)
-add("bad-magic", flip(good, 0), None, "magic altered", seed=SEED_A)
-add("bad-mode", good[:4] + b"\x03" + good[5:], None, "unknown mode byte", seed=SEED_A)
+add("bad-magic", raw_recipient_file(msg, magic=b"PLE1"), None,
+    "magic 'PLE1' (one bit of 'QLE1' flipped) on a version 1 body, header MAC recomputed: "
+    "reject", seed=SEED_A)
+add("bad-mode", raw_recipient_file(msg, mode=0x03), None,
+    "unknown mode byte 0x03 on a recipient-mode body, header MAC recomputed: reject", seed=SEED_A)
 add("bad-unknown-flag", raw_recipient_file(msg, flags=0x04), None,
     "reserved flag bit set (header MAC is otherwise correct)", seed=SEED_A)
 add("bad-count-zero", raw_recipient_file(msg, count=0), None,
@@ -255,10 +261,11 @@ txt("valid secret key", sec_text, True)
 txt("surrounding whitespace is allowed", "  " + good_text + "\n", True)
 txt("padding characters", sec_text + "=", False)
 txt("whitespace inside", good_text[:40] + " " + good_text[40:], False)
-txt("standard base64 alphabet (+ and /)", good_text.replace("-", "+").replace("_", "/"), False)
+txt("standard base64 alphabet (+ and /)",
+    good_text[:8] + good_text[8:].replace("-", "+").replace("_", "/"), False)
 txt("non-canonical trailing bits", non_canonical, non_canonical == sec_text)
 txt("wrong prefix", "QLE2PUB_" + good_text[8:], False)
-txt("secret key one byte short", qle.encode_secret(SEED_A)[:-2], False)
+txt("secret key one byte short", qle.SEC_PREFIX + qle._b64(SEED_A[:31]), False)
 assert any("-" in t["text"] or "_" in t["text"] for t in key_texts[:1])
 
 

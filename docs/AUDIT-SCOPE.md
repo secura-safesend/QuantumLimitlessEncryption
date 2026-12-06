@@ -91,36 +91,36 @@ can guess passwords offline at high speed.
 | Component | Paths | Lines | What matters most |
 |---|---|---|---|
 | Specification | `docs/SPEC.md`, `docs/SPEC-V1.md`, [`docs/COMBINER.md`](COMBINER.md) | prose | Whether two careful readers could implement it differently; the key schedule (section 5), the decryption rules (8) and the signature binding (9) |
-| Rust library | `rust/src/lib.rs`, `keys.rs`, `wrap.rs`, `payload.rs`, `sign.rs`, `util.rs`, `ct.rs` | 1,744 | The combiner and key wrap (`wrap.rs`); the order of checks in decryption and its single error (`lib.rs`); chunk nonces, batch verification and the held-back signature block (`payload.rs`); the composite signature (`sign.rs`); key derivation and parsing (`keys.rs`, `util.rs`); which secret-derived values are declared public (`ct.rs`) |
-| `qle` command-line tool | `rust/src/main.rs`, `rust/src/policy.rs` | 1,133 | Output files, temporary files, permissions and signals; `qle reencrypt`; password input, normalisation and retry; the floor for new passwords and the passphrase generator (`policy.rs`, also compiled for the website) |
+| Rust library | `rust/src/lib.rs`, `keys.rs`, `wrap.rs`, `payload.rs`, `sign.rs`, `util.rs`, `ct.rs` | 1,763 | The combiner and key wrap (`wrap.rs`); the order of checks in decryption and its single error (`lib.rs`); chunk nonces, batch verification and the held-back signature block (`payload.rs`); the composite signature (`sign.rs`); key derivation and parsing (`keys.rs`, `util.rs`); which secret-derived values are declared public (`ct.rs`) |
+| `qle` command-line tool | `rust/src/main.rs`, `rust/src/policy.rs` | 1,346 | Output files, temporary files, permissions and signals; `qle reencrypt`; password input, normalisation and retry; the floor for new passwords and the passphrase generator (`policy.rs`, also compiled for the website) |
 | WebAssembly bindings | `wasm/src/lib.rs`, `wasm/policy/src/lib.rs`; `wasm/build.sh` | 127 | What the browser can call, with which fixed parameters; whether the committed build is reproducible |
-| Website | `site/app.js`, `site/worker.js`, `site/index.html`, `netlify.toml` | 403 | Where the secret key and the password go in the page and the worker; how signature results are shown; the Content Security Policy |
-| Python reference | `reference/python/qle.py`, `reference/python/frodokem.py` | 1,082 | Agreement with the specification; `frodokem.py`, the one primitive this project implements itself, for the reference only |
-| Test vectors and their generators | `vectors/` (version 1: a manifest and 69 files), `vectors/v2/` (a manifest and 97 files); `reference/python/gen_*.py` | 1,477 | Whether each file that must be rejected fails for the reason its `note` gives, and which cases are missing |
-| Website server function | `netlify/functions/challenge.mjs`, `netlify/lib/challenge-core.mjs` | 154 | Lowest priority: the public record of solved challenge levels, which only the published production deploy may write |
+| Website | `site/app.js`, `site/worker.js`, `site/index.html`, `netlify.toml` | 423 | Where the secret key and the password go in the page and the worker; how signature results are shown; the Content Security Policy |
+| Python reference | `reference/python/qle.py`, `reference/python/frodokem.py` | 1,091 | Agreement with the specification; `frodokem.py`, the one primitive this project implements itself, for the reference only |
+| Test vectors and their generators | `vectors/` (version 1: a manifest and 81 files), `vectors/v2/` (a manifest and 106 files); `reference/python/gen_*.py`, `reference/python/vector_tools.py` | 2,062 | Whether each file that must be rejected fails for the reason its `note` gives, and which cases are missing |
+| Website server function | `netlify/functions/challenge.mjs`, `netlify/lib/challenge-core.mjs` | 176 | Lowest priority: the public record of solved challenge levels, which only the published production deploy may write |
 | Pinned third-party code | `rust/Cargo.lock`, `wasm/Cargo.lock`, `rust/fuzz/Cargo.lock`, `rust/ct/Cargo.lock`, `reference/python/requirements.lock`, `package-lock.json` | — | Section 2.3 |
 | Assurance code | `rust/tests/`, `rust/fuzz/`, `rust/ct/`, the Python check scripts, `tests/`, `.github/workflows/verify.yml` | not counted | Whether each check tests what the documents say it does (section 4) |
 
 **How the lines were counted.** Physical lines from `wc -l` on 6 December 2026, in Rust,
 Python and JavaScript only (so `wasm/build.sh`, `site/index.html` and `netlify.toml`,
 though listed, are not counted), and comments and blank lines are included; the Rust sources
-are heavily commented. Four Rust files end in an inline test module (`main.rs`,
-`payload.rs`, `policy.rs`, `util.rs`); they were counted up to the `#[cfg(test)]` line,
-which leaves out 291 lines of tests:
+are heavily commented. Five Rust files end in an inline test module (`main.rs`,
+`payload.rs`, `policy.rs`, `sign.rs`, `util.rs`); they were counted up to the
+`#[cfg(test)]` line, which leaves out 335 lines of tests:
 
 ```bash
 for f in rust/src/*.rs; do printf '%6d %s\n' "$(sed '/^#\[cfg(test)\]/,$d' "$f" | wc -l)" "$f"; done
 ```
 
-Per file: `lib.rs` 544, `keys.rs` 323, `wrap.rs` 164, `payload.rs` 277, `sign.rs` 114,
-`util.rs` 278, `ct.rs` 44, `main.rs` 1,042 and `policy.rs` 91. Not counted: the generated
+Per file: `lib.rs` 551, `keys.rs` 323, `wrap.rs` 171, `payload.rs` 277, `sign.rs` 115,
+`util.rs` 278, `ct.rs` 48, `main.rs` 1,219 and `policy.rs` 127. Not counted: the generated
 JavaScript in `site/pkg` (838 lines) and the two WebAssembly binaries beside it; the
-tests in `rust/tests` (1,048 lines); the fuzz targets (244); the constant-time harness
+tests in `rust/tests` (1,060 lines); the fuzz targets (244); the constant-time harness
 (379); the Python check scripts `verify_vectors.py`, `verify_nist.py`,
-`verify_frodokem_kat.py` and `interop_test.py` (574); `tests/e2e.py` and
-`tests/challenge_function_test.mjs` (693); `rust/examples/bench.rs` (72);
+`verify_frodokem_kat.py` and `interop_test.py` (642); `tests/e2e.py` and
+`tests/challenge_function_test.mjs` (815); `rust/examples/bench.rs` (72);
 `challenge/make_challenge.py` (132); and shell scripts. The specification is prose:
-`SPEC.md` has 513 lines and `SPEC-V1.md` 378.
+`SPEC.md` has 517 lines and `SPEC-V1.md` 384.
 
 In total: 3,004 lines of Rust in the library, the tool and the bindings, and 6,120 lines
 with the website, the server function, the Python reference and the vector generators.
@@ -431,12 +431,12 @@ locked 51.0.1); the others were not. Section 7.3 has the commands, and
 
 | Set | Size | Runs in |
 |---|---|---|
-| QLE vectors, version 1 | 97 checks: 69 files (20 valid, 49 that must be rejected), 5 key derivations, 23 key-parsing cases (7 binary public keys, 16 key texts) | `reference/python/verify_vectors.py`; `rust/tests/vectors.rs` |
-| QLE vectors, version 2 | 164 checks: 97 files (21 valid, 76 that must be rejected), 5 key derivations, 62 key-parsing cases (12 public keys, 12 signing public keys, 38 key texts) | the same |
+| QLE vectors, version 1 | 113 checks: 81 files (25 valid, 56 that must be rejected), 5 key derivations, 27 key-parsing cases (11 binary public keys, 16 key texts) | `reference/python/verify_vectors.py`; `rust/tests/vectors.rs` |
+| QLE vectors, version 2 | 177 checks: 106 files (24 valid, 82 that must be rejected), 5 key derivations, 66 key-parsing cases (14 public keys, 14 signing public keys, 38 key texts) | the same |
 | NIST ACVP, ML-KEM-1024 and ML-DSA-87 (`vectors/nist-acvp.json`) | 120 checks in Rust (80 for ML-KEM-1024, 40 for ML-DSA-87); 85 in Python | `rust/tests/nist.rs`; `reference/python/verify_nist.py` |
 | FrodoKEM-1344-SHAKE known answers, from the FrodoKEM team's reference implementation (`vectors/frodokem-kat.json`) | 10 cases | `rust/tests/frodokem_kat.rs`; `reference/python/verify_frodokem_kat.py` |
 | Project Wycheproof (`vectors/wycheproof/`) | 2,272 cases in 11 files | `rust/tests/wycheproof.rs`, Rust only; AES-GCM against both backends |
-| Interoperability of the `qle` tool and the Python reference | 129 checks: both versions, both modes, pre-shared keys, signatures, re-encryption, refusals | `reference/python/interop_test.py` |
+| Interoperability of the `qle` tool and the Python reference | 133 checks: both versions, both modes, each side's default password stretching, pre-shared keys, signatures, re-encryption, refusals | `reference/python/interop_test.py` |
 | Robustness | 10 tests: every single-bit flip, truncation and extension rejected; password-file tampering; hostile password parameters refused quickly; 3,000 pseudo-random inputs; batch boundaries; all-or-nothing against streaming; signed-file tampering; the maximum recipient count | `rust/tests/robustness.rs` |
 | End-to-end runs of the `qle` tool | 18 scenarios | `tests/e2e.py` |
 
@@ -791,9 +791,9 @@ sh rust/ct/run.sh --pure
 sh rust/ct/run.sh --baseline
 ```
 
-Fuzzing needs nightly Rust. Seed `decrypt` with the vectors of both versions (164 of the
-166 files: the size limit leaves out each version's `bad-count-too-large.qle`, of 1.8 MB
-and 24 MB), then run each target as the `fuzz` job in `verify.yml` does; `keys`, `tamper`
+Fuzzing needs nightly Rust. Seed `decrypt` with the vectors of both versions (184 of the
+187 files: the size limit leaves out each version's `bad-count-too-large.qle`, of 1.8 MB
+and 24 MB, and version 1's `ok-recipient-count-max.qle`, of 1.8 MB), then run each target as the `fuzz` job in `verify.yml` does; `keys`, `tamper`
 and `roundtrip` take `-max_len=4096`:
 
 ```bash

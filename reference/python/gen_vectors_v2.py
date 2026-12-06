@@ -10,8 +10,10 @@ reject the file. The generator checks this for the subtle cases by opening each
 file with that one rule switched off. Each case's note says what a correct reader
 must do.
 
-Encryption and signing use fresh randomness, so re-running this produces different,
-equally valid files; the committed vectors are the canonical ones. A run takes under
+This rewrites the whole folder; gen_added_vectors_v2.py then adds the vectors that
+came out of review, so run it next. Encryption and signing use fresh randomness, so
+re-running this produces different, equally valid files; the committed vectors are
+the canonical ones. A run takes under
 a minute and briefly needs 2 GiB of memory (one Argon2id run with 2049 MiB).
 """
 import hashlib
@@ -292,12 +294,16 @@ add("bad-kem-ciphertext", recipient_file(msg, stanza_edit=lambda s: flip(s, OFF_
     "gives another shared secret, the stanza does not unwrap: reject", seed=SEED_A)
 add("bad-frodo-ciphertext",
     recipient_file(msg, stanza_edit=lambda s: flip(s, OFF_FRODO + 1000)), None,
-    "one bit of the FrodoKEM ciphertext (c1) flipped, header MAC recomputed: implicit "
-    "rejection gives another shared secret, the stanza does not unwrap: reject", seed=SEED_A)
+    "one bit of the FrodoKEM ciphertext (c1) flipped, header MAC recomputed: the shared "
+    "secret and the wrap key both depend on the whole ciphertext, so the stanza does not "
+    "unwrap, whatever decapsulation returns: reject. FrodoKEM's own check of the "
+    "ciphertext is tested by bad-frodo-c2", seed=SEED_A)
 add("bad-frodo-salt",
     recipient_file(msg, stanza_edit=lambda s: flip(s, OFF_WRAP - 10)), None,
     "one bit of the salt at the end of the FrodoKEM ciphertext flipped, header MAC "
-    "recomputed: the stanza does not unwrap: reject", seed=SEED_A)
+    "recomputed: the shared secret and the wrap key both depend on the whole ciphertext, "
+    "so the stanza does not unwrap, whatever decapsulation returns: reject. FrodoKEM's "
+    "own check of the ciphertext is tested by bad-frodo-c2", seed=SEED_A)
 add("bad-wrapped-key", recipient_file(msg, stanza_edit=lambda s: flip(s, OFF_WRAP + 5)), None,
     "wrapped file key altered, header MAC recomputed: the unwrap fails: reject", seed=SEED_A)
 add("bad-header-mac", flip(good, H + 5), None, "header MAC altered: reject", seed=SEED_A)
@@ -437,24 +443,36 @@ BLOCK = qle.SIG2_BLOCK_LEN
 add("sig-bad-wrong-sender", short, None, "valid signature by B, but the reader requires C: reject",
     seed=SEED_A, expect_sender=SEED_C)
 add("sig-bad-unsigned-expected", qle.encrypt(smsg, recipients=[PUB_A]), None,
-    "unsigned file, but the reader requires a sender: reject", seed=SEED_A, expect_sender=SEED_B)
+    "unsigned file, but the reader requires a sender (the file has no signature to check): "
+    "reject", seed=SEED_A, expect_sender=SEED_B)
 add("sig-bad-block-flipped", flip(short, len(short) - 100), None,
     "one bit of the encrypted signature block altered: reject", seed=SEED_A)
-add("sig-bad-block-missing", short[:-BLOCK], None, "signature block removed: reject", seed=SEED_A)
+# These five, sig-bad-flag-set-no-block and sig-bad-v1-block are refused before any
+# signature is checked; each note says by what.
+add("sig-bad-block-missing", short[:-BLOCK], None,
+    "signature block removed: the file is then too short to hold a signature block, so a "
+    "reader refuses it before any MAC or signature is checked: reject", seed=SEED_A)
 add("sig-bad-block-truncated", short[:-1], None,
-    "last byte of the signature block removed: reject", seed=SEED_A)
+    "last byte of the signature block removed: a reader takes the last 7428 bytes as the "
+    "block, so the payload's final chunk loses a byte and fails before any signature is "
+    "checked: reject", seed=SEED_A)
 add("sig-bad-trailing-byte", short + b"\x00", None,
-    "one byte appended after the signature block: reject", seed=SEED_A)
+    "one byte appended after the signature block: a reader takes the last 7428 bytes as the "
+    "block, so the payload's final chunk gains a byte and fails before any signature is "
+    "checked: reject", seed=SEED_A)
 add("sig-bad-flag-cleared", short[:5] + b"\x00" + short[6:], None,
-    "signed flag cleared in the header (by someone without the file key, so the MAC fails): "
-    "reject", seed=SEED_A)
+    "signed flag cleared in the header by someone without the file key: the header MAC "
+    "covers the flag, so it fails before any signature is checked: reject", seed=SEED_A)
 add("sig-bad-flag-cleared-block-removed", short[:5] + b"\x00" + short[6:-BLOCK], None,
     "signed flag cleared and block removed by an outsider, an attempt to strip the signature: "
-    "reject", seed=SEED_A)
+    "the header MAC covers the flag, so it fails before any signature is checked: reject",
+    seed=SEED_A)
 file_key = os.urandom(32)
 body = header([qle.make_stanza2(PUB_A, file_key)], flags=qle.FLAG_SIGNED)
 add("sig-bad-flag-set-no-block", seal(body, file_key, pattern(20000)), None,
-    "signed flag set with a correct header MAC, but no signature block: reject", seed=SEED_A)
+    "signed flag set with a correct header MAC, but no signature block: a reader takes the "
+    "payload's last 7428 bytes as the block, so the payload fails before any signature is "
+    "checked: reject", seed=SEED_A)
 other = qle.encrypt(smsg, recipients=[PUB_A], signer=SEED_B)
 add("sig-bad-block-moved", short[:-BLOCK] + other[-BLOCK:], None,
     "the signature block of another file, signed by B with the same content for the same "
@@ -663,7 +681,8 @@ def v1_block_file():
 add("sig-bad-v1-block", v1_block_file(), None,
     "a version 2 file with the signed flag whose last bytes are a valid version 1 signature "
     "block (7235 bytes) by B for this header and content: a version 2 file needs a 7428-byte "
-    "composite block and there is no fallback to version 1: reject", seed=SEED_A)
+    "composite block, and this one is too short to hold it, so a reader refuses it before "
+    "any MAC or signature is checked; there is no fallback to version 1: reject", seed=SEED_A)
 
 # ---- What a recipient can do: remove the sender's signature ---------------------------------
 original = b"Pay Bob 10."

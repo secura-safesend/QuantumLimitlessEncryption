@@ -14,9 +14,9 @@ Coverage-guided fuzzing with [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuz
 cargo install cargo-fuzz --locked --version 0.13.2
 ```
 
-Seed the `decrypt` target with the test vectors of both versions (all but the two over
+Seed the `decrypt` target with the test vectors of both versions (all but the three over
 300 KB), then run it for five minutes. Each copy is named after its path, because the two
-versions' vectors share 65 file names:
+versions' vectors share 72 file names:
 
 ```bash
 mkdir -p rust/fuzz/corpus/decrypt && find vectors -name '*.qle' -size -300k | while read -r f; do cp "$f" "rust/fuzz/corpus/decrypt/$(echo "$f" | tr / _)"; done

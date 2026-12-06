@@ -49,6 +49,26 @@
    "note": "ML-KEM key with a coefficient not below q",
    "public_key": "04d18771adac2c3aa4ec622fa7002c702232250bf2693405db32dc06998b0d345fe1e5d969781303516802b6911704b68235b200b92f93b0df53345220684022536bd80fa8282315f80b0e5aee9414b03a7f48141c80e1a4b3e597aa733b28e8b4ffff0e030b7d5bc41347a8b21dd59c13c6cf89f14a3f16bd7a057eae323e1f35486d59b59ac040205a60feba7e1ae845bea85ead9bad8a456f1577473f48ae95a817735815817a22f0c064d2b9225e721ddf85710e728ebcaa28b6e80d343a1897220163cb028b48aa6099c1bf225bdf46358ae79b49218d0c502de952630cc91378f30062453f1385b2aa3a4f7316ba80431de2eccf00719902191dcbebb1abe4ad8ce1adf0a70517566724d443c8e227f39b41d640729d099c2c75c40fb06d2adb99a6e86cf85c6e9653696a40ccb805c79eac8a6cd52fba001968b9647853698f2a7aa6aa69429287a11b6c3db5adfc90668fd1180bac88b1f66760cb0183f703bcb3bde0554eab5c07f7c724165b733d6a04f923724082a72d7555d95830c6acb4a387b58f51a7da383636639e7c0376dd921b9e5060f05c78fefcb6b5399705e88ad6014f471a272f4c852604277d45b156e1ae61780c2a988a5fa66ea81c7dd3da9a147203477810fda4c23ea57c8102a1cb56376cc0401dab37e28387c5bb3b83788b6d857459c5a9aabb63313842fcd0698a5c8d3f54c56b89a2b224859ab09425258cd47c8583a8b7538b10292224280a845a32bc233037a417355b6359998446d0049648446915b09899f6a5becbb958cb0b6a985ab3839472cc584ef571295b62a7e39d053c548b1cb1dc89c88f384018f88fc2087c07a6b5cf168ad9e0654a3178069a29ba046fe2e41be3c44e4750516ce4af1ddb6b5acb1b6efc797bb3b60dc645d1170206b0c208d59699b695874bb7cd7b69982783578a5b85b04b6648cef38681b256caa1b5b8455a12df246d5d51100f0b61ad8194e5abbcf2c7c1de85cc43bb4b975111a595b018b55ab7f48e9e1535c4bbb1272264b13362b59a5fdd2485b7448a27393734311b4f048c0922acd1736ff19b549d5c33535975f9d5714b73b463a6bff5c522d0e42c098017220009467a890bca91c2b9a92a0cc35e83a7a345b2090b94618a5cd3371ff9731e6e35b9c9d71e6c24abc9c74a1db6ac435060f3c490c1a896834ac68486608cd2c004a3053c016d8d604fe6f52149181688e5a5489aa881ea91b1b47987e468e9cc3161eb3872ac66d48633b567827b9b4323bc8d27f120a51cb0ce7519449c0985c21c24e08dc2422d391899b21b6b6012c73696383f79cb8e7773b3087128801d6ee05e8a6813a8eb1ab1c196576a4ecd1abf2a29a9b4dc866ff4b0ff4373ab34ab12923ca5a717621b7e5a024f7710cb86bb7b5fca2aaa63730da1024932c0f349677bcb247c406c4b50ab1585cb4a9c7cd3721f91ab82813864c0568ba6335920862327a13686e6bb6af9c21fca77a943bb0640c053399b879069a687371c137632b52bbb602a29c02f739b1ddcd1ac0da87d8960c71ef6c77fcc391a60c4046279591acb14793ef6680a38fc409182884776babac4723013534780b29eab649e8c94af053b2f8bb88d823f43959b32806d48579087e7a088d427e93385025b12f1f0412f5c0d8017883c71b5e9f3b67a39053183a954f45350f817080761a1ba2ad6834cf2896753341cdc0133e7292b54e570781b265fb315705290a64638bac5c996c61455ca81e585091d7a580fb3707074ba76e6c3c097b2748442e309cdb6442bcb99430b8080e95a706fb1a2da11bb2a5601d51b6783c055a40c4fbda47aa59449e2800c4da49db5fb647c95bd09239dfb7331de331ffb19434ff4b898a76b2b60c7dd05a5e1f98d567332c5baa81dd62cbee03c3e1a4a79f72d383b370301a1fca97132d4b3d265ab4ef6b416e6c570a6882cf445f8409ee546b43c9b940643c97a4c1bf40b1ac32730cebb6ce224608af626a3d73b0f1546e04a41804872bee2c1ccc531ac70ad6edb3a50db3026e91c5e925aa6b66e23297fa342ced1057280f19b0b074ec5645f6137341be3c8f4110760bc1ca807cb187830e04980a913cf77682f438021dab0826846cab6670794c969fa76067b0b6b93f402f3e794fcfc37ac334fab786a08e6199c57578700393a870f86365e56f53b89609233e237eb35836512ac7c592c16a80314bba6fbd2698c68b3d0b5032985786a8139564726b422c14cc81d7f352551090f27980393e34f7b4933e7e08474e582c37c2e796ab6f03ca76109172a975bf8fb3d50c56a68a03ff21900bf43794b86998f4796b1aeb78654",
    "valid": false
+  },
+  {
+   "note": "P-384 point with x = 0, which is on the curve",
+   "public_key": "04000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000c306610fb0ae5a159cf45c06069f22a6c5eb3641c602d42dea2c4b4f75550793406d80d2b91ad54f9048bd487af1ade1d34c0e030b7d5bc41347a8b21dd59c13c6cf89f14a3f16bd7a057eae323e1f35486d59b59ac040205a60feba7e1ae845bea85ead9bad8a456f1577473f48ae95a817735815817a22f0c064d2b9225e721ddf85710e728ebcaa28b6e80d343a1897220163cb028b48aa6099c1bf225bdf46358ae79b49218d0c502de952630cc91378f30062453f1385b2aa3a4f7316ba80431de2eccf00719902191dcbebb1abe4ad8ce1adf0a70517566724d443c8e227f39b41d640729d099c2c75c40fb06d2adb99a6e86cf85c6e9653696a40ccb805c79eac8a6cd52fba001968b9647853698f2a7aa6aa69429287a11b6c3db5adfc90668fd1180bac88b1f66760cb0183f703bcb3bde0554eab5c07f7c724165b733d6a04f923724082a72d7555d95830c6acb4a387b58f51a7da383636639e7c0376dd921b9e5060f05c78fefcb6b5399705e88ad6014f471a272f4c852604277d45b156e1ae61780c2a988a5fa66ea81c7dd3da9a147203477810fda4c23ea57c8102a1cb56376cc0401dab37e28387c5bb3b83788b6d857459c5a9aabb63313842fcd0698a5c8d3f54c56b89a2b224859ab09425258cd47c8583a8b7538b10292224280a845a32bc233037a417355b6359998446d0049648446915b09899f6a5becbb958cb0b6a985ab3839472cc584ef571295b62a7e39d053c548b1cb1dc89c88f384018f88fc2087c07a6b5cf168ad9e0654a3178069a29ba046fe2e41be3c44e4750516ce4af1ddb6b5acb1b6efc797bb3b60dc645d1170206b0c208d59699b695874bb7cd7b69982783578a5b85b04b6648cef38681b256caa1b5b8455a12df246d5d51100f0b61ad8194e5abbcf2c7c1de85cc43bb4b975111a595b018b55ab7f48e9e1535c4bbb1272264b13362b59a5fdd2485b7448a27393734311b4f048c0922acd1736ff19b549d5c33535975f9d5714b73b463a6bff5c522d0e42c098017220009467a890bca91c2b9a92a0cc35e83a7a345b2090b94618a5cd3371ff9731e6e35b9c9d71e6c24abc9c74a1db6ac435060f3c490c1a896834ac68486608cd2c004a3053c016d8d604fe6f52149181688e5a5489aa881ea91b1b47987e468e9cc3161eb3872ac66d48633b567827b9b4323bc8d27f120a51cb0ce7519449c0985c21c24e08dc2422d391899b21b6b6012c73696383f79cb8e7773b3087128801d6ee05e8a6813a8eb1ab1c196576a4ecd1abf2a29a9b4dc866ff4b0ff4373ab34ab12923ca5a717621b7e5a024f7710cb86bb7b5fca2aaa63730da1024932c0f349677bcb247c406c4b50ab1585cb4a9c7cd3721f91ab82813864c0568ba6335920862327a13686e6bb6af9c21fca77a943bb0640c053399b879069a687371c137632b52bbb602a29c02f739b1ddcd1ac0da87d8960c71ef6c77fcc391a60c4046279591acb14793ef6680a38fc409182884776babac4723013534780b29eab649e8c94af053b2f8bb88d823f43959b32806d48579087e7a088d427e93385025b12f1f0412f5c0d8017883c71b5e9f3b67a39053183a954f45350f817080761a1ba2ad6834cf2896753341cdc0133e7292b54e570781b265fb315705290a64638bac5c996c61455ca81e585091d7a580fb3707074ba76e6c3c097b2748442e309cdb6442bcb99430b8080e95a706fb1a2da11bb2a5601d51b6783c055a40c4fbda47aa59449e2800c4da49db5fb647c95bd09239dfb7331de331ffb19434ff4b898a76b2b60c7dd05a5e1f98d567332c5baa81dd62cbee03c3e1a4a79f72d383b370301a1fca97132d4b3d265ab4ef6b416e6c570a6882cf445f8409ee546b43c9b940643c97a4c1bf40b1ac32730cebb6ce224608af626a3d73b0f1546e04a41804872bee2c1ccc531ac70ad6edb3a50db3026e91c5e925aa6b66e23297fa342ced1057280f19b0b074ec5645f6137341be3c8f4110760bc1ca807cb187830e04980a913cf77682f438021dab0826846cab6670794c969fa76067b0b6b93f402f3e794fcfc37ac334fab786a08e6199c57578700393a870f86365e56f53b89609233e237eb35836512ac7c592c16a80314bba6fbd2698c68b3d0b5032985786a8139564726b422c14cc81d7f352551090f27980393e34f7b4933e7e08474e582c37c2e796ab6f03ca76109172a975bf8fb3d50c56a68a03ff21900bf43794b86998f4796b1aeb78654",
+   "valid": true
+  },
+  {
+   "note": "P-384 point with x = 0 written as p, not reduced modulo p",
+   "public_key": "04fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffffc306610fb0ae5a159cf45c06069f22a6c5eb3641c602d42dea2c4b4f75550793406d80d2b91ad54f9048bd487af1ade1d34c0e030b7d5bc41347a8b21dd59c13c6cf89f14a3f16bd7a057eae323e1f35486d59b59ac040205a60feba7e1ae845bea85ead9bad8a456f1577473f48ae95a817735815817a22f0c064d2b9225e721ddf85710e728ebcaa28b6e80d343a1897220163cb028b48aa6099c1bf225bdf46358ae79b49218d0c502de952630cc91378f30062453f1385b2aa3a4f7316ba80431de2eccf00719902191dcbebb1abe4ad8ce1adf0a70517566724d443c8e227f39b41d640729d099c2c75c40fb06d2adb99a6e86cf85c6e9653696a40ccb805c79eac8a6cd52fba001968b9647853698f2a7aa6aa69429287a11b6c3db5adfc90668fd1180bac88b1f66760cb0183f703bcb3bde0554eab5c07f7c724165b733d6a04f923724082a72d7555d95830c6acb4a387b58f51a7da383636639e7c0376dd921b9e5060f05c78fefcb6b5399705e88ad6014f471a272f4c852604277d45b156e1ae61780c2a988a5fa66ea81c7dd3da9a147203477810fda4c23ea57c8102a1cb56376cc0401dab37e28387c5bb3b83788b6d857459c5a9aabb63313842fcd0698a5c8d3f54c56b89a2b224859ab09425258cd47c8583a8b7538b10292224280a845a32bc233037a417355b6359998446d0049648446915b09899f6a5becbb958cb0b6a985ab3839472cc584ef571295b62a7e39d053c548b1cb1dc89c88f384018f88fc2087c07a6b5cf168ad9e0654a3178069a29ba046fe2e41be3c44e4750516ce4af1ddb6b5acb1b6efc797bb3b60dc645d1170206b0c208d59699b695874bb7cd7b69982783578a5b85b04b6648cef38681b256caa1b5b8455a12df246d5d51100f0b61ad8194e5abbcf2c7c1de85cc43bb4b975111a595b018b55ab7f48e9e1535c4bbb1272264b13362b59a5fdd2485b7448a27393734311b4f048c0922acd1736ff19b549d5c33535975f9d5714b73b463a6bff5c522d0e42c098017220009467a890bca91c2b9a92a0cc35e83a7a345b2090b94618a5cd3371ff9731e6e35b9c9d71e6c24abc9c74a1db6ac435060f3c490c1a896834ac68486608cd2c004a3053c016d8d604fe6f52149181688e5a5489aa881ea91b1b47987e468e9cc3161eb3872ac66d48633b567827b9b4323bc8d27f120a51cb0ce7519449c0985c21c24e08dc2422d391899b21b6b6012c73696383f79cb8e7773b3087128801d6ee05e8a6813a8eb1ab1c196576a4ecd1abf2a29a9b4dc866ff4b0ff4373ab34ab12923ca5a717621b7e5a024f7710cb86bb7b5fca2aaa63730da1024932c0f349677bcb247c406c4b50ab1585cb4a9c7cd3721f91ab82813864c0568ba6335920862327a13686e6bb6af9c21fca77a943bb0640c053399b879069a687371c137632b52bbb602a29c02f739b1ddcd1ac0da87d8960c71ef6c77fcc391a60c4046279591acb14793ef6680a38fc409182884776babac4723013534780b29eab649e8c94af053b2f8bb88d823f43959b32806d48579087e7a088d427e93385025b12f1f0412f5c0d8017883c71b5e9f3b67a39053183a954f45350f817080761a1ba2ad6834cf2896753341cdc0133e7292b54e570781b265fb315705290a64638bac5c996c61455ca81e585091d7a580fb3707074ba76e6c3c097b2748442e309cdb6442bcb99430b8080e95a706fb1a2da11bb2a5601d51b6783c055a40c4fbda47aa59449e2800c4da49db5fb647c95bd09239dfb7331de331ffb19434ff4b898a76b2b60c7dd05a5e1f98d567332c5baa81dd62cbee03c3e1a4a79f72d383b370301a1fca97132d4b3d265ab4ef6b416e6c570a6882cf445f8409ee546b43c9b940643c97a4c1bf40b1ac32730cebb6ce224608af626a3d73b0f1546e04a41804872bee2c1ccc531ac70ad6edb3a50db3026e91c5e925aa6b66e23297fa342ced1057280f19b0b074ec5645f6137341be3c8f4110760bc1ca807cb187830e04980a913cf77682f438021dab0826846cab6670794c969fa76067b0b6b93f402f3e794fcfc37ac334fab786a08e6199c57578700393a870f86365e56f53b89609233e237eb35836512ac7c592c16a80314bba6fbd2698c68b3d0b5032985786a8139564726b422c14cc81d7f352551090f27980393e34f7b4933e7e08474e582c37c2e796ab6f03ca76109172a975bf8fb3d50c56a68a03ff21900bf43794b86998f4796b1aeb78654",
+   "valid": false
+  },
+  {
+   "note": "P-384 point with y = 1, which is on the curve",
+   "public_key": "042261b2bf605c22f2f3aef6338719b2c486388ad5240719a5257315969ef01ba27f0a104c89704773a81fdabee6ab5c78000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001d34c0e030b7d5bc41347a8b21dd59c13c6cf89f14a3f16bd7a057eae323e1f35486d59b59ac040205a60feba7e1ae845bea85ead9bad8a456f1577473f48ae95a817735815817a22f0c064d2b9225e721ddf85710e728ebcaa28b6e80d343a1897220163cb028b48aa6099c1bf225bdf46358ae79b49218d0c502de952630cc91378f30062453f1385b2aa3a4f7316ba80431de2eccf00719902191dcbebb1abe4ad8ce1adf0a70517566724d443c8e227f39b41d640729d099c2c75c40fb06d2adb99a6e86cf85c6e9653696a40ccb805c79eac8a6cd52fba001968b9647853698f2a7aa6aa69429287a11b6c3db5adfc90668fd1180bac88b1f66760cb0183f703bcb3bde0554eab5c07f7c724165b733d6a04f923724082a72d7555d95830c6acb4a387b58f51a7da383636639e7c0376dd921b9e5060f05c78fefcb6b5399705e88ad6014f471a272f4c852604277d45b156e1ae61780c2a988a5fa66ea81c7dd3da9a147203477810fda4c23ea57c8102a1cb56376cc0401dab37e28387c5bb3b83788b6d857459c5a9aabb63313842fcd0698a5c8d3f54c56b89a2b224859ab09425258cd47c8583a8b7538b10292224280a845a32bc233037a417355b6359998446d0049648446915b09899f6a5becbb958cb0b6a985ab3839472cc584ef571295b62a7e39d053c548b1cb1dc89c88f384018f88fc2087c07a6b5cf168ad9e0654a3178069a29ba046fe2e41be3c44e4750516ce4af1ddb6b5acb1b6efc797bb3b60dc645d1170206b0c208d59699b695874bb7cd7b69982783578a5b85b04b6648cef38681b256caa1b5b8455a12df246d5d51100f0b61ad8194e5abbcf2c7c1de85cc43bb4b975111a595b018b55ab7f48e9e1535c4bbb1272264b13362b59a5fdd2485b7448a27393734311b4f048c0922acd1736ff19b549d5c33535975f9d5714b73b463a6bff5c522d0e42c098017220009467a890bca91c2b9a92a0cc35e83a7a345b2090b94618a5cd3371ff9731e6e35b9c9d71e6c24abc9c74a1db6ac435060f3c490c1a896834ac68486608cd2c004a3053c016d8d604fe6f52149181688e5a5489aa881ea91b1b47987e468e9cc3161eb3872ac66d48633b567827b9b4323bc8d27f120a51cb0ce7519449c0985c21c24e08dc2422d391899b21b6b6012c73696383f79cb8e7773b3087128801d6ee05e8a6813a8eb1ab1c196576a4ecd1abf2a29a9b4dc866ff4b0ff4373ab34ab12923ca5a717621b7e5a024f7710cb86bb7b5fca2aaa63730da1024932c0f349677bcb247c406c4b50ab1585cb4a9c7cd3721f91ab82813864c0568ba6335920862327a13686e6bb6af9c21fca77a943bb0640c053399b879069a687371c137632b52bbb602a29c02f739b1ddcd1ac0da87d8960c71ef6c77fcc391a60c4046279591acb14793ef6680a38fc409182884776babac4723013534780b29eab649e8c94af053b2f8bb88d823f43959b32806d48579087e7a088d427e93385025b12f1f0412f5c0d8017883c71b5e9f3b67a39053183a954f45350f817080761a1ba2ad6834cf2896753341cdc0133e7292b54e570781b265fb315705290a64638bac5c996c61455ca81e585091d7a580fb3707074ba76e6c3c097b2748442e309cdb6442bcb99430b8080e95a706fb1a2da11bb2a5601d51b6783c055a40c4fbda47aa59449e2800c4da49db5fb647c95bd09239dfb7331de331ffb19434ff4b898a76b2b60c7dd05a5e1f98d567332c5baa81dd62cbee03c3e1a4a79f72d383b370301a1fca97132d4b3d265ab4ef6b416e6c570a6882cf445f8409ee546b43c9b940643c97a4c1bf40b1ac32730cebb6ce224608af626a3d73b0f1546e04a41804872bee2c1ccc531ac70ad6edb3a50db3026e91c5e925aa6b66e23297fa342ced1057280f19b0b074ec5645f6137341be3c8f4110760bc1ca807cb187830e04980a913cf77682f438021dab0826846cab6670794c969fa76067b0b6b93f402f3e794fcfc37ac334fab786a08e6199c57578700393a870f86365e56f53b89609233e237eb35836512ac7c592c16a80314bba6fbd2698c68b3d0b5032985786a8139564726b422c14cc81d7f352551090f27980393e34f7b4933e7e08474e582c37c2e796ab6f03ca76109172a975bf8fb3d50c56a68a03ff21900bf43794b86998f4796b1aeb78654",
+   "valid": true
+  },
+  {
+   "note": "P-384 point with y = 1 written as 1 + p, not reduced modulo p",
+   "public_key": "042261b2bf605c22f2f3aef6338719b2c486388ad5240719a5257315969ef01ba27f0a104c89704773a81fdabee6ab5c78fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff000000000000000100000000d34c0e030b7d5bc41347a8b21dd59c13c6cf89f14a3f16bd7a057eae323e1f35486d59b59ac040205a60feba7e1ae845bea85ead9bad8a456f1577473f48ae95a817735815817a22f0c064d2b9225e721ddf85710e728ebcaa28b6e80d343a1897220163cb028b48aa6099c1bf225bdf46358ae79b49218d0c502de952630cc91378f30062453f1385b2aa3a4f7316ba80431de2eccf00719902191dcbebb1abe4ad8ce1adf0a70517566724d443c8e227f39b41d640729d099c2c75c40fb06d2adb99a6e86cf85c6e9653696a40ccb805c79eac8a6cd52fba001968b9647853698f2a7aa6aa69429287a11b6c3db5adfc90668fd1180bac88b1f66760cb0183f703bcb3bde0554eab5c07f7c724165b733d6a04f923724082a72d7555d95830c6acb4a387b58f51a7da383636639e7c0376dd921b9e5060f05c78fefcb6b5399705e88ad6014f471a272f4c852604277d45b156e1ae61780c2a988a5fa66ea81c7dd3da9a147203477810fda4c23ea57c8102a1cb56376cc0401dab37e28387c5bb3b83788b6d857459c5a9aabb63313842fcd0698a5c8d3f54c56b89a2b224859ab09425258cd47c8583a8b7538b10292224280a845a32bc233037a417355b6359998446d0049648446915b09899f6a5becbb958cb0b6a985ab3839472cc584ef571295b62a7e39d053c548b1cb1dc89c88f384018f88fc2087c07a6b5cf168ad9e0654a3178069a29ba046fe2e41be3c44e4750516ce4af1ddb6b5acb1b6efc797bb3b60dc645d1170206b0c208d59699b695874bb7cd7b69982783578a5b85b04b6648cef38681b256caa1b5b8455a12df246d5d51100f0b61ad8194e5abbcf2c7c1de85cc43bb4b975111a595b018b55ab7f48e9e1535c4bbb1272264b13362b59a5fdd2485b7448a27393734311b4f048c0922acd1736ff19b549d5c33535975f9d5714b73b463a6bff5c522d0e42c098017220009467a890bca91c2b9a92a0cc35e83a7a345b2090b94618a5cd3371ff9731e6e35b9c9d71e6c24abc9c74a1db6ac435060f3c490c1a896834ac68486608cd2c004a3053c016d8d604fe6f52149181688e5a5489aa881ea91b1b47987e468e9cc3161eb3872ac66d48633b567827b9b4323bc8d27f120a51cb0ce7519449c0985c21c24e08dc2422d391899b21b6b6012c73696383f79cb8e7773b3087128801d6ee05e8a6813a8eb1ab1c196576a4ecd1abf2a29a9b4dc866ff4b0ff4373ab34ab12923ca5a717621b7e5a024f7710cb86bb7b5fca2aaa63730da1024932c0f349677bcb247c406c4b50ab1585cb4a9c7cd3721f91ab82813864c0568ba6335920862327a13686e6bb6af9c21fca77a943bb0640c053399b879069a687371c137632b52bbb602a29c02f739b1ddcd1ac0da87d8960c71ef6c77fcc391a60c4046279591acb14793ef6680a38fc409182884776babac4723013534780b29eab649e8c94af053b2f8bb88d823f43959b32806d48579087e7a088d427e93385025b12f1f0412f5c0d8017883c71b5e9f3b67a39053183a954f45350f817080761a1ba2ad6834cf2896753341cdc0133e7292b54e570781b265fb315705290a64638bac5c996c61455ca81e585091d7a580fb3707074ba76e6c3c097b2748442e309cdb6442bcb99430b8080e95a706fb1a2da11bb2a5601d51b6783c055a40c4fbda47aa59449e2800c4da49db5fb647c95bd09239dfb7331de331ffb19434ff4b898a76b2b60c7dd05a5e1f98d567332c5baa81dd62cbee03c3e1a4a79f72d383b370301a1fca97132d4b3d265ab4ef6b416e6c570a6882cf445f8409ee546b43c9b940643c97a4c1bf40b1ac32730cebb6ce224608af626a3d73b0f1546e04a41804872bee2c1ccc531ac70ad6edb3a50db3026e91c5e925aa6b66e23297fa342ced1057280f19b0b074ec5645f6137341be3c8f4110760bc1ca807cb187830e04980a913cf77682f438021dab0826846cab6670794c969fa76067b0b6b93f402f3e794fcfc37ac334fab786a08e6199c57578700393a870f86365e56f53b89609233e237eb35836512ac7c592c16a80314bba6fbd2698c68b3d0b5032985786a8139564726b422c14cc81d7f352551090f27980393e34f7b4933e7e08474e582c37c2e796ab6f03ca76109172a975bf8fb3d50c56a68a03ff21900bf43794b86998f4796b1aeb78654",
+   "valid": false
   }
  ],
  "key_texts": [
@@ -79,7 +99,7 @@
   },
   {
    "note": "standard base64 alphabet (+ and /)",
-   "text": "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",
+   "text": "QLE1PUB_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",
    "valid": false
   },
   {
@@ -94,7 +114,7 @@
   },
   {
    "note": "secret key one byte short",
-   "text": "QLE1SEC_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdH",
+   "text": "QLE1SEC_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHg",
    "valid": false
   },
   {
@@ -247,10 +267,12 @@
   {
    "name": "bad-magic",
    "file": "bad-magic.qle",
-   "note": "magic altered",
+   "note": "magic 'PLE1' (one bit of 'QLE1' flipped) on a version 1 body, header MAC recomputed: reject",
    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
    "password": null,
    "psk": null,
+   "expect_sender": null,
+   "signed_by": null,
    "valid": false,
    "plaintext_len": null,
    "plaintext_sha256": null
@@ -258,10 +280,12 @@
   {
    "name": "bad-mode",
    "file": "bad-mode.qle",
-   "note": "unknown mode byte",
+   "note": "unknown mode byte 0x03 on a recipient-mode body, header MAC recomputed: reject",
    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
    "password": null,
    "psk": null,
+   "expect_sender": null,
+   "signed_by": null,
    "valid": false,
    "plaintext_len": null,
    "plaintext_sha256": null
@@ -709,7 +733,7 @@
   {
    "name": "sig-bad-unsigned-expected",
    "file": "sig-bad-unsigned-expected.qle",
-   "note": "unsigned file, but the reader requires a sender",
+   "note": "unsigned file, but the reader requires a sender (the file has no signature to check)",
    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
    "password": null,
    "psk": null,
@@ -735,7 +759,7 @@
   {
    "name": "sig-bad-block-missing",
    "file": "sig-bad-block-missing.qle",
-   "note": "signature block removed",
+   "note": "signature block removed. The file is then too short to hold a signature block, so a reader refuses it before any MAC or signature is checked",
    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
    "password": null,
    "psk": null,
@@ -748,7 +772,7 @@
   {
    "name": "sig-bad-block-truncated",
    "file": "sig-bad-block-truncated.qle",
-   "note": "last byte of the signature block removed",
+   "note": "last byte of the signature block removed. A reader takes the last 7235 bytes as the block, so the payload's final chunk loses a byte and fails before any signature is checked",
    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
    "password": null,
    "psk": null,
@@ -761,7 +785,7 @@
   {
    "name": "sig-bad-trailing-byte",
    "file": "sig-bad-trailing-byte.qle",
-   "note": "one byte appended after the signature block",
+   "note": "one byte appended after the signature block. A reader takes the last 7235 bytes as the block, so the payload's final chunk gains a byte and fails before any signature is checked",
    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
    "password": null,
    "psk": null,
@@ -774,7 +798,7 @@
   {
    "name": "sig-bad-flag-cleared",
    "file": "sig-bad-flag-cleared.qle",
-   "note": "signed flag cleared in the header",
+   "note": "signed flag cleared in the header. The header MAC covers the flag, so it fails before any signature is checked",
    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
    "password": null,
    "psk": null,
@@ -787,7 +811,7 @@
   {
    "name": "sig-bad-flag-cleared-block-removed",
    "file": "sig-bad-flag-cleared-block-removed.qle",
-   "note": "signed flag cleared and block removed: an attempt to strip the signature",
+   "note": "signed flag cleared and block removed: an attempt to strip the signature. The header MAC covers the flag, so it fails before any signature is checked",
    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
    "password": null,
    "psk": null,
@@ -800,7 +824,7 @@
   {
    "name": "sig-bad-flag-set-no-block",
    "file": "sig-bad-flag-set-no-block.qle",
-   "note": "signed flag set with a correct header MAC, but no signature block",
+   "note": "signed flag set with a correct header MAC, but no signature block. A reader takes the payload's last 7235 bytes as the block, so the payload fails before any signature is checked",
    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
    "password": null,
    "psk": null,
@@ -948,6 +972,162 @@
    "password": null,
    "psk": null,
    "expect_sender": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+   "signed_by": null,
+   "valid": false,
+   "plaintext_len": null,
+   "plaintext_sha256": null
+  },
+  {
+   "name": "bad-stanzas-disagree-first",
+   "file": "bad-stanzas-disagree-first.qle",
+   "note": "two stanzas for the reader that wrap different file keys; the header MAC and the payload fit the first stanza's key, so a reader that tried each key in turn would open it. A writer wraps one file key in every stanza, so a reader must refuse the file before computing any header MAC (section 8, step 3)",
+   "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "password": null,
+   "psk": null,
+   "expect_sender": null,
+   "signed_by": null,
+   "valid": false,
+   "plaintext_len": null,
+   "plaintext_sha256": null
+  },
+  {
+   "name": "bad-stanzas-disagree-second",
+   "file": "bad-stanzas-disagree-second.qle",
+   "note": "two stanzas for the reader that wrap different file keys; the header MAC and the payload fit the second stanza's key, so a reader that tried each key in turn would open it. A writer wraps one file key in every stanza, so a reader must refuse the file before computing any header MAC (section 8, step 3)",
+   "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "password": null,
+   "psk": null,
+   "expect_sender": null,
+   "signed_by": null,
+   "valid": false,
+   "plaintext_len": null,
+   "plaintext_sha256": null
+  },
+  {
+   "name": "ok-recipient-listed-twice",
+   "file": "ok-recipient-listed-twice.qle",
+   "note": "the reader listed twice: two stanzas, each wrapping the same file key",
+   "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "password": null,
+   "psk": null,
+   "expect_sender": null,
+   "signed_by": null,
+   "valid": true,
+   "plaintext_len": 30,
+   "plaintext_sha256": "da77a32ddcdc23fa883f2d8b7f42c0bd2ed4f11551954c84f2cc2338bb23bdc0"
+  },
+  {
+   "name": "ok-recipient-count-max",
+   "file": "ok-recipient-count-max.qle",
+   "note": "1024 recipients, the most allowed; the first 1023 stanzas are zero bytes and must be skipped, and the last is the reader's",
+   "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "password": null,
+   "psk": null,
+   "expect_sender": null,
+   "signed_by": null,
+   "valid": true,
+   "plaintext_len": 30,
+   "plaintext_sha256": "da77a32ddcdc23fa883f2d8b7f42c0bd2ed4f11551954c84f2cc2338bb23bdc0"
+  },
+  {
+   "name": "bad-password-empty",
+   "file": "bad-password-empty.qle",
+   "note": "file key wrapped under the empty password (PBKDF2, 600,000 iterations), opened with the empty password: a password has 1 to 128 bytes, so a reader must refuse it, without running PBKDF2, though the file is otherwise consistent",
+   "seed": null,
+   "password": "",
+   "psk": null,
+   "expect_sender": null,
+   "signed_by": null,
+   "valid": false,
+   "plaintext_len": null,
+   "plaintext_sha256": null
+  },
+  {
+   "name": "ok-password-one-byte",
+   "file": "ok-password-one-byte.qle",
+   "note": "password of one byte, the shortest allowed",
+   "seed": null,
+   "password": "x",
+   "psk": null,
+   "expect_sender": null,
+   "signed_by": null,
+   "valid": true,
+   "plaintext_len": 30,
+   "plaintext_sha256": "da77a32ddcdc23fa883f2d8b7f42c0bd2ed4f11551954c84f2cc2338bb23bdc0"
+  },
+  {
+   "name": "ok-password-iterations-default",
+   "file": "ok-password-iterations-default.qle",
+   "note": "password mode, PBKDF2 with 1,000,000, the tool's default",
+   "seed": null,
+   "password": "correct horse battery staple",
+   "psk": null,
+   "expect_sender": null,
+   "signed_by": null,
+   "valid": true,
+   "plaintext_len": 30,
+   "plaintext_sha256": "da77a32ddcdc23fa883f2d8b7f42c0bd2ed4f11551954c84f2cc2338bb23bdc0"
+  },
+  {
+   "name": "ok-password-iterations-max",
+   "file": "ok-password-iterations-max.qle",
+   "note": "password mode, PBKDF2 with 10,000,000, the most allowed",
+   "seed": null,
+   "password": "correct horse battery staple",
+   "psk": null,
+   "expect_sender": null,
+   "signed_by": null,
+   "valid": true,
+   "plaintext_len": 30,
+   "plaintext_sha256": "da77a32ddcdc23fa883f2d8b7f42c0bd2ed4f11551954c84f2cc2338bb23bdc0"
+  },
+  {
+   "name": "bad-password-iterations-below-min",
+   "file": "bad-password-iterations-below-min.qle",
+   "note": "iteration count 599,999, one below the minimum, and the file key wrapped with exactly that count, so the file is otherwise consistent: a reader must refuse it before running PBKDF2",
+   "seed": null,
+   "password": "correct horse battery staple",
+   "psk": null,
+   "expect_sender": null,
+   "signed_by": null,
+   "valid": false,
+   "plaintext_len": null,
+   "plaintext_sha256": null
+  },
+  {
+   "name": "bad-password-iterations-above-max",
+   "file": "bad-password-iterations-above-max.qle",
+   "note": "iteration count 10,000,001, one above the maximum, and the file key wrapped with exactly that count, so the file is otherwise consistent: a reader must refuse it before running PBKDF2",
+   "seed": null,
+   "password": "correct horse battery staple",
+   "psk": null,
+   "expect_sender": null,
+   "signed_by": null,
+   "valid": false,
+   "plaintext_len": null,
+   "plaintext_sha256": null
+  },
+  {
+   "name": "bad-ephemeral-x-not-reduced",
+   "file": "bad-ephemeral-x-not-reduced.qle",
+   "note": "the ephemeral key is the point with x = 0, its x written as p, not reduced modulo p; the wrap key binds these exact bytes, so a reader that reduced the coordinate would open the file. Coordinates must be below p, so the stanza must be skipped: reject",
+   "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "password": null,
+   "psk": null,
+   "expect_sender": null,
+   "signed_by": null,
+   "valid": false,
+   "plaintext_len": null,
+   "plaintext_sha256": null
+  },
+  {
+   "name": "bad-ephemeral-y-not-reduced",
+   "file": "bad-ephemeral-y-not-reduced.qle",
+   "note": "the ephemeral key is a point with y = 1, its y written as 1 + p, not reduced modulo p; the wrap key binds these exact bytes, so a reader that reduced the coordinate would open the file. Coordinates must be below p, so the stanza must be skipped: reject",
+   "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "password": null,
+   "psk": null,
+   "expect_sender": null,
    "signed_by": null,
    "valid": false,
    "plaintext_len": null,

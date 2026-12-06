@@ -128,6 +128,29 @@ and has not been reviewed independently.
   checks that any output left is whole. Two tests that could fail by chance were
   fixed: one could type before the prompt had turned echo off, and one split
   passphrases on dashes, which some words contain.
+- Test vectors: 290 checks, up from 261, each new file that must be rejected shown to be
+  otherwise consistent by opening it with only the rule under test switched off. In both
+  versions: stanzas that wrap different file keys (refused) and the reader listed twice
+  (accepted); a file whose key is wrapped under the empty password (refused); ephemeral
+  keys with a coordinate written as itself plus p (refused); and P-384 points with x = 0
+  and with y = 1, valid, beside the same points with a coordinate not reduced. Version 1:
+  the PBKDF2 bounds with a correct header MAC (599,999 and 10,000,001 iterations refused,
+  10,000,000 accepted), the default count, a one-byte password and 1024 recipients.
+  Version 2: Argon2id with 4 passes and with 300 MiB, and `bad-frodo-c2`, which a
+  FrodoKEM decapsulation that compared only B′ with its re-encryption would accept.
+- Corrected vectors: version 1's `bad-magic` and `bad-mode` now have a correct header MAC,
+  so only the magic and the mode can reject them, and two version 1 key texts were
+  refused for the wrong reason (a changed prefix; a length no base64 text can have).
+  The notes of the signature vectors that are refused before any signature is checked
+  say what refuses them, and those of `bad-frodo-ciphertext` and `bad-frodo-salt` say
+  what they test. New additive generators (`gen_added_vectors_v2.py`, and an extended
+  `gen_added_vectors.py`) replace only their own cases.
+- The checks of the checks: both vector checkers fail if a manifest gives a different
+  number of checks or leaves out a file; the FrodoKEM known-answer check also changes c2
+  and the salt, so it catches a decapsulation that compares only B′ (it did not before);
+  the NIST check fixes its count; and the interop test, now 133 checks, uses explicit
+  checks rather than `assert`, which `python -O` removes, and adds each side's default
+  password stretching.
 - Mutation testing (`cargo-mutants` 27.1.0) of the signature and key-wrap code: of 95
   mutants, 64 were caught by the tests, 30 did not compile, and one survived, a
   length check in signature verification, now caught by a new unit test.

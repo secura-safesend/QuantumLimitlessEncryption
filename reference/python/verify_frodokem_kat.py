@@ -84,14 +84,23 @@ def run(seed: bytes):
     return pk, sk, ct, ss
 
 
+C1_LEN = frodokem.D * frodokem.NBAR * frodokem.N // 8
+
+
 def decaps_ok(sk: bytes, ct: bytes, ss: bytes) -> bool:
     """Decapsulation recovers ss, and a ciphertext with one bit flipped gets the
-    implicit-rejection value SHAKE256(c1 || c2 || salt || s) instead."""
-    bad = bytearray(ct)
-    bad[1000] ^= 0x01
-    bad = bytes(bad)
-    rejected = frodokem.shake(bad + sk[:frodokem.LEN_S], frodokem.LEN_SS)
-    return frodokem.decaps(sk, ct) == ss and frodokem.decaps(sk, bad) == rejected
+    implicit-rejection value SHAKE256(c1 || c2 || salt || s) instead: a bit of
+    c1 (B'), the low bit of C[0,0] in c2, which leaves the decoded message as it
+    was, so that only the comparison of C catches it, and a bit of the salt."""
+    if frodokem.decaps(sk, ct) != ss:
+        return False
+    for offset in (1000, C1_LEN + 1, len(ct) - 1):
+        bad = bytearray(ct)
+        bad[offset] ^= 0x01
+        bad = bytes(bad)
+        if frodokem.decaps(sk, bad) != frodokem.shake(bad + sk[:frodokem.LEN_S], frodokem.LEN_SS):
+            return False
+    return True
 
 
 def read_rsp(path: pathlib.Path) -> list[dict]:

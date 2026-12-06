@@ -5,6 +5,7 @@ test vectors for ML-KEM-1024 and ML-DSA-87 (../../vectors/nist-acvp.json).
 This tests the library (OpenSSL through `cryptography`), not QLE's format. The
 library offers no way to choose encapsulation randomness or to load an expanded
 decapsulation key, so those two NIST groups are checked only by the Rust tests.
+The number of checks is fixed below, so that a group lost from the file is noticed.
 """
 import json
 import pathlib
@@ -17,6 +18,7 @@ import qle
 
 V = json.loads((pathlib.Path(__file__).resolve().parents[2] / "vectors" / "nist-acvp.json").read_text())
 h = bytes.fromhex
+EXPECTED = 85
 failed = total = 0
 
 
@@ -61,4 +63,6 @@ for t in V["mldsa87_verify"]:
     check(accepted == t["testPassed"], f"ML-DSA verify {t['tcId']} ({t['reason']})")
 
 print(f"NIST vectors: {total - failed}/{total} passed")
-sys.exit(1 if failed else 0)
+if total != EXPECTED:
+    print(f"FAIL {total} checks made, {EXPECTED} expected")
+sys.exit(1 if failed or total != EXPECTED else 0)

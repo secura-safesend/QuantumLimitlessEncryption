@@ -3,8 +3,9 @@
 
 This only touches cases whose name starts with "sig-" (and the one file
 bad-unknown-flag.qle), so the other committed vectors stay byte-for-byte the
-same. Signing and encryption use fresh randomness, so re-running this produces
-different, equally valid files; do not regenerate unless the format changes.
+same. Run it after gen_vectors.py, and gen_added_vectors.py after it. Signing
+and encryption use fresh randomness, so re-running this produces different,
+equally valid files; do not regenerate unless the format changes.
 """
 import hashlib
 import json
@@ -127,22 +128,37 @@ add("sig-ok-password", qle.encrypt(msg, password=PASSWORD, iterations=ITER, sign
 add("sig-bad-wrong-sender", short, None, "valid signature by B, but the reader requires C",
     seed=SEED_A, expect_sender=SEED_C)
 add("sig-bad-unsigned-expected", qle.encrypt(msg, recipients=[PUB_A], version=1), None,
-    "unsigned file, but the reader requires a sender", seed=SEED_A, expect_sender=SEED_B)
+    "unsigned file, but the reader requires a sender (the file has no signature to check)",
+    seed=SEED_A, expect_sender=SEED_B)
 add("sig-bad-block-flipped", flip(short, len(short) - 100), None,
     "one bit of the signature block altered", seed=SEED_A)
-add("sig-bad-block-missing", short[:-BLOCK], None, "signature block removed", seed=SEED_A)
-add("sig-bad-block-truncated", short[:-1], None, "last byte of the signature block removed", seed=SEED_A)
-add("sig-bad-trailing-byte", short + b"\x00", None, "one byte appended after the signature block", seed=SEED_A)
+# These five, and sig-bad-flag-set-no-block, are refused before any signature is
+# checked; each note says by what.
+add("sig-bad-block-missing", short[:-BLOCK], None,
+    "signature block removed. The file is then too short to hold a signature block, so a "
+    "reader refuses it before any MAC or signature is checked", seed=SEED_A)
+add("sig-bad-block-truncated", short[:-1], None,
+    "last byte of the signature block removed. A reader takes the last 7235 bytes as the "
+    "block, so the payload's final chunk loses a byte and fails before any signature is "
+    "checked", seed=SEED_A)
+add("sig-bad-trailing-byte", short + b"\x00", None,
+    "one byte appended after the signature block. A reader takes the last 7235 bytes as the "
+    "block, so the payload's final chunk gains a byte and fails before any signature is "
+    "checked", seed=SEED_A)
 add("sig-bad-flag-cleared", short[:5] + b"\x00" + short[6:], None,
-    "signed flag cleared in the header", seed=SEED_A)
+    "signed flag cleared in the header. The header MAC covers the flag, so it fails before "
+    "any signature is checked", seed=SEED_A)
 add("sig-bad-flag-cleared-block-removed", short[:5] + b"\x00" + short[6:-BLOCK], None,
-    "signed flag cleared and block removed: an attempt to strip the signature", seed=SEED_A)
+    "signed flag cleared and block removed: an attempt to strip the signature. The header "
+    "MAC covers the flag, so it fails before any signature is checked", seed=SEED_A)
 
 file_key = os.urandom(32)
 body = qle.MAGIC + bytes([qle.MODE_RECIPIENT, qle.FLAG_SIGNED, 0, 1]) + qle.make_stanza(PUB_A, file_key)
 mac, payload_key = qle.file_keys(file_key, None, body)
 add("sig-bad-flag-set-no-block", body + mac + qle.seal_payload(payload_key, pattern(20000)), None,
-    "signed flag set with a correct header MAC, but no signature block", seed=SEED_A)
+    "signed flag set with a correct header MAC, but no signature block. A reader takes the "
+    "payload's last 7235 bytes as the block, so the payload fails before any signature is "
+    "checked", seed=SEED_A)
 
 add("sig-bad-signature-bit", reseal(short, SEED_A, lambda pub, sig: (pub, flip(sig, 1000))), None,
     "block encrypted correctly, one bit of the ML-DSA signature altered", seed=SEED_A)
