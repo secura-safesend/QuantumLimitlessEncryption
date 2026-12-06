@@ -46,7 +46,9 @@ cd rust && cargo +nightly fuzz run tamper -- -max_total_time=300 -len_control=0
 cd rust && cargo +nightly fuzz run roundtrip -- -max_total_time=300 -len_control=0
 ```
 
-Add `-fork=N` to run N fuzzing processes on N cores; a crash still stops the run.
+Add `-fork=N` to run N fuzzing processes on N cores. A crash still stops the run, but in
+that mode libFuzzer carries on past an input that hangs or runs out of memory; add
+`-ignore_timeouts=0 -ignore_ooms=0 -timeout=120`, as CI does, to stop on those too.
 
 ## Speed
 

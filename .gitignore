@@ -8,3 +8,5 @@ node_modules/
 .netlify/
 .env
 *secrets*.txt
+# Left by a coverage-instrumented build (cargo llvm-cov).
+*.profraw

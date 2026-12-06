@@ -801,7 +801,7 @@ mkdir -p rust/fuzz/corpus/decrypt && find vectors -name '*.qle' -size -300k | wh
 ```
 
 ```bash
-cd rust && cargo +nightly fuzz run decrypt -- -max_total_time=1800 -fork=4 -len_control=0 -max_len=300000
+cd rust && cargo +nightly fuzz run decrypt -- -max_total_time=1800 -fork=4 -len_control=0 -max_len=300000 -ignore_timeouts=0 -ignore_ooms=0 -timeout=120
 ```
 
 The dependency checks. Give `cargo deny` its options in this order: cargo-deny 0.22.3

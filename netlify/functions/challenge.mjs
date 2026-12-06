@@ -27,4 +27,9 @@ export default async (request, context) => {
   return handle(request, openStore, load, { live });
 };
 
-export const config = { path: "/api/challenge" };
+export const config = {
+  path: "/api/challenge",
+  // Per visitor and site: the page needs a few requests a minute. Netlify
+  // answers 429 beyond this, before the function runs.
+  rateLimit: { windowLimit: 30, windowSize: 60, aggregateBy: ["ip", "domain"] },
+};

@@ -53,6 +53,14 @@ function offerDownload(linkId, bytes, name, type = "application/octet-stream") {
   link.hidden = false;
 }
 
+// Withdraw a download offered earlier, so that a failed attempt leaves nothing stale.
+function forgetDownload(linkId) {
+  const link = $(linkId);
+  if (link.href.startsWith("blob:")) URL.revokeObjectURL(link.href);
+  link.removeAttribute("href");
+  link.hidden = true;
+}
+
 // ---- Mode switch -------------------------------------------------------------
 let mode = "key";
 for (const tab of document.querySelectorAll("[data-mode]")) {
@@ -115,7 +123,7 @@ $("encrypt").addEventListener("click", () =>
     // Forget the previous result first, so a failed attempt leaves nothing stale.
     sealed = null;
     $("cipher-box").hidden = true;
-    $("download-sealed").hidden = true;
+    forgetDownload("download-sealed");
     signedNote = "";
     const { data, name } = await plaintextInput();
     const started = performance.now();
@@ -180,7 +188,13 @@ function showPlaintext(bytes) {
 
 $("decrypt").addEventListener("click", () =>
   busy($("decrypt"), "decrypt-status", "Decrypting…", async () => {
+    // Forget the previous result first, so a failed attempt leaves nothing stale.
     $("plain-box").hidden = true;
+    forgetDownload("download-plain");
+    const image = $("plain-image");
+    if (image.src.startsWith("blob:")) URL.revokeObjectURL(image.src);
+    image.removeAttribute("src");
+    $("plain-text").textContent = "";
     const file = $("sealed-input").files[0];
     const data = file ? new Uint8Array(await file.arrayBuffer()) : sealed;
     if (!data) throw new Error("Encrypt something above, or choose a .qle file.");

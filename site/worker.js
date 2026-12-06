@@ -31,7 +31,13 @@ const ops = {
   keygen: () => qle.generate_keypair(),
   publicFromSecret: ({ secret }) => qle.public_from_secret(secret),
   signingFingerprints: ({ secret }) => qle.signing_fingerprints_from_secret(secret),
-  encryptRecipient: ({ data, publicKey, signer }) => qle.encrypt_to_recipient(data, publicKey, signer || undefined),
+  // Like the command-line tool without --format 1, the demo writes only version 2.
+  encryptRecipient: ({ data, publicKey, signer }) => {
+    if (publicKey.startsWith("QLE1PUB_")) {
+      throw new Error("This is a version 1 public key, whose files have no FrodoKEM. The demo writes only version 2 files: ask the recipient for their version 2 key (qle pub).");
+    }
+    return qle.encrypt_to_recipient(data, publicKey, signer || undefined);
+  },
   // The same floor for new passwords as the command-line tool, checked here,
   // before any encryption, whatever the page sends.
   encryptPassword: async ({ data, password }) => {

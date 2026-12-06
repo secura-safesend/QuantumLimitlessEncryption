@@ -10,12 +10,15 @@
 //   replaced, old records no longer count.
 // - Nothing is recorded once challenge.json says the challenge is closed (set
 //   "closed": true before the level 3 key is published). A "closed" value that
-//   cannot be understood counts as closed.
+//   cannot be understood counts as closed. The live deploy also writes the
+//   closure into the store, so that a deploy made before it, if production is
+//   ever rolled back to one, still counts the challenge as closed.
 // - Only the site's current published production deploy records anything.
 //   Previews, branch deploys and older deploys can read the record, not write it.
 //   Every reply says whether this deploy is recording ("recording").
 // - Any failure is reported as a failure. "Not broken" is only ever said when
 //   the record was actually read.
+// - "recorded" is true only for the request whose write created the record.
 import { createHash } from "node:crypto";
 
 const HEADERS = { "content-type": "application/json", "cache-control": "no-store" };
@@ -45,22 +48,30 @@ const DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?Z)?$/;
 
 /**
  * Open only while "closed" is absent, false, or a date (YYYY-MM-DD or
- * YYYY-MM-DDTHH:MM:SSZ, in UTC) that is still in the future. Anything else,
- * such as a misspelt value, counts as closed: a mistake must not leave
- * recording switched on.
+ * YYYY-MM-DDTHH:MM[:SS]Z, in UTC) that is still in the future. Anything else,
+ * such as a misspelt value or a date that does not exist, counts as closed: a
+ * mistake must not leave recording switched on.
  */
 function isClosed(manifest, now) {
   const closed = manifest.closed;
   if (closed === undefined || closed === null || closed === false) return false;
   if (typeof closed === "string" && DATE.test(closed)) {
     const at = new Date(closed);
-    if (!Number.isNaN(at.getTime())) return at <= now;
+    // JavaScript turns 2026-02-30 into 2 March; such a date is a mistake.
+    if (!Number.isNaN(at.getTime()) && sameText(at, closed)) return at <= now;
   }
   return true;
 }
+// Whether `at`, written at the precision of `text`, gives `text` back.
+function sameText(at, text) {
+  const iso = at.toISOString(); // YYYY-MM-DDTHH:MM:SS.sssZ
+  return text.length === 10 ? iso.slice(0, 10) === text : `${iso.slice(0, text.length - 1)}Z` === text;
+}
 const blobKey = (part, hash) => `${part}-${hash.slice(0, 32)}`;
+// Where the closure is kept: tied, like the records, to the published flags.
+const closedKey = (hashes) => `closed-${hashes["level3-message"].slice(0, 32)}`;
 
-async function status(store, manifest, now, live) {
+async function status(store, manifest, closed, live) {
   const hashes = publishedHashes(manifest);
   const solved = {};
   for (const [part, hash] of Object.entries(hashes)) {
@@ -72,7 +83,6 @@ async function status(store, manifest, now, live) {
     .filter(Boolean)
     .map((r) => r.solved_at)
     .sort()[0];
-  const closed = isClosed(manifest, now);
   return { broken: Boolean(broken), broken_at: broken || null, solved, closed, recording: live && !closed };
 }
 
@@ -87,6 +97,9 @@ export async function handle(request, openStore, loadManifest, { now = () => new
     if (request.method !== "GET" && request.method !== "POST") return reply(405, { error: "method not allowed" });
     let flag = null;
     if (request.method === "POST") {
+      // A body that says it is too long is refused before it is read.
+      const declared = request.headers.get("content-length");
+      if (declared !== null && !(Number(declared) <= 200)) return reply(400, { error: "bad request" });
       const text = await request.text();
       if (text.length > 200) return reply(400, { error: "bad request" });
       try {
@@ -101,22 +114,26 @@ export async function handle(request, openStore, loadManifest, { now = () => new
     const manifest = await loadManifest();
     const hashes = publishedHashes(manifest);
     const store = openStore();
-    if (flag === null) return reply(200, await status(store, manifest, now(), live));
+    // Closed here, or by a later deploy that wrote the closure into the store.
+    let closed = isClosed(manifest, now());
+    if (closed && live) await store.setJSON(closedKey(hashes), { closed: true }, { onlyIfNew: true });
+    if (!closed) closed = Boolean(await store.get(closedKey(hashes), { type: "json" }));
+    if (flag === null) return reply(200, await status(store, manifest, closed, live));
 
     const digest = createHash("sha256").update(flag).digest("hex");
     const part = Object.keys(hashes).find((name) => hashes[name] === digest);
-    if (!part) return reply(200, { correct: false, recorded: false, ...(await status(store, manifest, now(), live)) });
-    // "recorded" is true only when this request put the solve on record.
+    if (!part) return reply(200, { correct: false, recorded: false, ...(await status(store, manifest, closed, live)) });
     const key = blobKey(part, digest);
-    const already = await store.get(key, { type: "json" });
-    const write = !already && live && !isClosed(manifest, now());
-    if (write) {
-      // onlyIfNew: the first solve stands; later ones never overwrite it.
+    let recorded = false;
+    if (live && !closed && !(await store.get(key, { type: "json" }))) {
+      // onlyIfNew: the first solve stands; later ones never overwrite it. Of two
+      // requests that race, only the one whose write created the record is told
+      // it did.
       const solved_at = now().toISOString().slice(0, 19) + "Z";
-      await store.setJSON(key, { solved_at }, { onlyIfNew: true });
+      recorded = (await store.setJSON(key, { solved_at }, { onlyIfNew: true }))?.modified === true;
     }
-    const state = await status(store, manifest, now(), live);
-    return reply(200, { correct: true, part, recorded: write && Boolean(state.solved[part]), ...state });
+    const state = await status(store, manifest, closed, live);
+    return reply(200, { correct: true, part, recorded, ...state });
   } catch {
     // Never let an error look like "nothing has been solved".
     return reply(503, { error: "challenge record unavailable" });

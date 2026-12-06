@@ -26,11 +26,14 @@ jobs:
       - name: Check out
         env:
           REPO: ${{ github.repository }}
-          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
           TOKEN: ${{ github.token }}
         run: |
-          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}" .
-          git fetch --depth 1 origin "$REF"
+          # The token goes to these two commands only: with credential.helper
+          # empty, no helper the runner has configured is given it to keep.
+          git -c credential.helper= clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}" .
+          # The exact commit this run is for, even if the branch has moved on.
+          git -c credential.helper= fetch --depth 1 origin "$SHA"
           git checkout --detach FETCH_HEAD
           # Do not leave the token where later steps' build scripts could read it.
           git remote set-url origin "https://github.com/${REPO}"
@@ -56,11 +59,14 @@ jobs:
       - name: Check out
         env:
           REPO: ${{ github.repository }}
-          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
           TOKEN: ${{ github.token }}
         run: |
-          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}" .
-          git fetch --depth 1 origin "$REF"
+          # The token goes to these two commands only: with credential.helper
+          # empty, no helper the runner has configured is given it to keep.
+          git -c credential.helper= clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}" .
+          # The exact commit this run is for, even if the branch has moved on.
+          git -c credential.helper= fetch --depth 1 origin "$SHA"
           git checkout --detach FETCH_HEAD
           # Do not leave the token where later steps' build scripts could read it.
           git remote set-url origin "https://github.com/${REPO}"
@@ -112,11 +118,14 @@ jobs:
       - name: Check out
         env:
           REPO: ${{ github.repository }}
-          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
           TOKEN: ${{ github.token }}
         run: |
-          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}" .
-          git fetch --depth 1 origin "$REF"
+          # The token goes to these two commands only: with credential.helper
+          # empty, no helper the runner has configured is given it to keep.
+          git -c credential.helper= clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}" .
+          # The exact commit this run is for, even if the branch has moved on.
+          git -c credential.helper= fetch --depth 1 origin "$SHA"
           git checkout --detach FETCH_HEAD
           # Do not leave the token where later steps' build scripts could read it.
           git remote set-url origin "https://github.com/${REPO}"
@@ -144,24 +153,24 @@ jobs:
       - name: Check out
         env:
           REPO: ${{ github.repository }}
-          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
           TOKEN: ${{ github.token }}
         run: |
-          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}" .
-          git fetch --depth 1 origin "$REF"
+          # The token goes to these two commands only: with credential.helper
+          # empty, no helper the runner has configured is given it to keep.
+          git -c credential.helper= clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}" .
+          # The exact commit this run is for, even if the branch has moved on.
+          git -c credential.helper= fetch --depth 1 origin "$SHA"
           git checkout --detach FETCH_HEAD
           # Do not leave the token where later steps' build scripts could read it.
           git remote set-url origin "https://github.com/${REPO}"
       - run: cargo install wasm-bindgen-cli --locked --version 0.2.130
       - name: The committed site/pkg is exactly what the source builds
         run: |
-          sh wasm/build.sh
-          # Changed, deleted and new files all count.
-          changes=$(git status --porcelain -- site/pkg)
-          if [ -n "$changes" ]; then
-            echo "$changes"
-            exit 1
-          fi
+          # Built into an empty folder and compared both ways, so a changed,
+          # missing or extra file in site/pkg all fail.
+          sh wasm/build.sh "$RUNNER_TEMP/pkg"
+          diff -r "$RUNNER_TEMP/pkg" site/pkg
 
   dependency-advisories:
     name: Dependency advisories, licences and sources
@@ -170,11 +179,14 @@ jobs:
       - name: Check out
         env:
           REPO: ${{ github.repository }}
-          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
           TOKEN: ${{ github.token }}
         run: |
-          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}" .
-          git fetch --depth 1 origin "$REF"
+          # The token goes to these two commands only: with credential.helper
+          # empty, no helper the runner has configured is given it to keep.
+          git -c credential.helper= clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}" .
+          # The exact commit this run is for, even if the branch has moved on.
+          git -c credential.helper= fetch --depth 1 origin "$SHA"
           git checkout --detach FETCH_HEAD
           # Do not leave the token where later steps' build scripts could read it.
           git remote set-url origin "https://github.com/${REPO}"
@@ -188,7 +200,8 @@ jobs:
       - name: Advisories, yanked crates, licences and sources, every Rust tree (cargo-deny, deny.toml)
         run: |
           for dir in rust wasm rust/fuzz rust/ct; do
-            cargo deny --manifest-path "$dir/Cargo.toml" --config deny.toml check
+            # --workspace: every member is a root, such as wasm/policy.
+            cargo deny --manifest-path "$dir/Cargo.toml" --workspace --config deny.toml check
           done
       - name: OSV and GitHub advisories for Rust, Python and npm (osv-scanner)
         run: |
@@ -223,11 +236,14 @@ jobs:
       - name: Check out
         env:
           REPO: ${{ github.repository }}
-          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
           TOKEN: ${{ github.token }}
         run: |
-          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}" .
-          git fetch --depth 1 origin "$REF"
+          # The token goes to these two commands only: with credential.helper
+          # empty, no helper the runner has configured is given it to keep.
+          git -c credential.helper= clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}" .
+          # The exact commit this run is for, even if the branch has moved on.
+          git -c credential.helper= fetch --depth 1 origin "$SHA"
           git checkout --detach FETCH_HEAD
           # Do not leave the token where later steps' build scripts could read it.
           git remote set-url origin "https://github.com/${REPO}"
@@ -246,10 +262,15 @@ jobs:
         # -len_control=0 allows inputs up to max_len from the start: libFuzzer
         # otherwise grows the limit so slowly that, at a few inputs a second,
         # tamper would never try more than one edit. -fork=4 runs four fuzzing
-        # processes; a crash still stops the run and fails the job.
+        # processes; in that mode libFuzzer skips past inputs that hang or run out
+        # of memory unless told otherwise, so -ignore_timeouts=0 and
+        # -ignore_ooms=0 make those fail the job too, like a crash. An input
+        # taking over 120 seconds counts as a hang; the slowest inputs, version 2
+        # round trips to two recipients, take about 4 (rust/fuzz/README.md).
         run: |
           cd rust
-          cargo +nightly fuzz run "$TARGET" -- -max_total_time=1800 -fork=4 -len_control=0 -max_len="$MAX_LEN"
+          cargo +nightly fuzz run "$TARGET" -- -max_total_time=1800 -fork=4 -len_control=0 -max_len="$MAX_LEN" \
+            -ignore_timeouts=0 -ignore_ooms=0 -timeout=120
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

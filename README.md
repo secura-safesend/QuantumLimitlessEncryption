@@ -225,7 +225,10 @@ What the site's operator must do to keep that record honest:
   `"closed": true`. After that, correct flags are confirmed but no longer recorded.
   Otherwise anyone could decrypt level 3 with the published key and trigger the
   notice. Older deploys stay reachable at their own addresses, but they are no longer
-  the published deploy, so they cannot record either.
+  the published deploy, so they cannot record either. That check also writes the
+  closure into the record, so that a deploy from before it still counts the challenge
+  as closed if production is ever rolled back to it. Deploys whose function predates
+  that rule (draft 0.2) do not read it: after closing, never roll back to one of them.
 - **Turn off deploy previews for pull requests** in Netlify. The record is shared by
   every deploy of the site, and a preview runs the pull request's own code. The
   function refuses to write outside the published production deploy, but a pull

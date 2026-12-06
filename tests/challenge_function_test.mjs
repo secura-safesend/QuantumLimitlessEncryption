@@ -28,6 +28,9 @@ function memoryStore() {
   };
 }
 
+// The solves on record, leaving out the closure marker.
+const solves = (store) => [...store.data.keys()].filter((key) => !key.startsWith("closed-"));
+
 // Unless a test says otherwise, the caller is the site's published production deploy.
 const call = async (store, method, body, { when = "2027-01-01T00:00:00.000Z", manifest = { levels: levels() }, live = true } = {}) => {
   const request = new Request("https://example.invalid/api/challenge", { method, body });
@@ -88,10 +91,10 @@ test("once the challenge is closed, a correct flag is confirmed but not recorded
     const store = memoryStore();
     const r = await post(store, FLAGS.message, { manifest: { closed, levels: levels() } });
     assert.deepEqual([r.correct, r.recorded, r.broken, r.closed], [true, false, false, true]);
-    assert.equal(store.data.size, 0);
+    assert.deepEqual(solves(store), []);
   }
   // A closing date in the future does not close it yet; an earlier solve stays on record after closing.
-  for (const closed of ["2027-06-01T00:00:00Z", "2027-06-01", false, null]) {
+  for (const closed of ["2027-06-01T00:00:00Z", "2027-06-01T00:00Z", "2027-06-01", false, null]) {
     const store = memoryStore();
     const open = { closed, levels: levels() };
     assert.equal((await call(store, "GET", undefined, { manifest: open })).recording, true);
@@ -105,12 +108,52 @@ test("once the challenge is closed, a correct flag is confirmed but not recorded
 });
 
 test("a closing value that cannot be understood counts as closed", async () => {
-  for (const closed of ["true", "yes", 1, 0, "", "2026-13-45", "31/12/2026", "12/31/2026", "tomorrow", {}, []]) {
+  for (const closed of ["true", "yes", 1, 0, "", "2026-13-45", "31/12/2026", "12/31/2026", "tomorrow", {}, [],
+    // Dates that do not exist, which JavaScript would move to another day.
+    "2027-02-30", "2027-02-29", "2027-12-31T24:00Z", "2027-12-31T23:60Z"]) {
     const store = memoryStore();
     const r = await post(store, FLAGS.message, { manifest: { closed, levels: levels() } });
     assert.deepEqual([r.correct, r.recorded, r.broken, r.closed, r.recording], [true, false, false, true, false], JSON.stringify(closed));
-    assert.equal(store.data.size, 0);
+    assert.deepEqual(solves(store), []);
   }
+});
+
+test("a closure is kept in the store: a deploy made before it records nothing", async () => {
+  const store = memoryStore();
+  const closed = { closed: true, levels: levels() };
+  // A preview cannot close it, the live deploy can.
+  await call(store, "GET", undefined, { manifest: closed, live: false });
+  assert.equal(store.data.size, 0);
+  assert.equal((await call(store, "GET", undefined, { manifest: closed })).closed, true);
+  assert.equal(store.data.size, 1);
+  // Production rolled back to a deploy whose challenge.json is still open.
+  const rolledBack = await post(store, FLAGS.message);
+  assert.deepEqual([rolledBack.correct, rolledBack.recorded, rolledBack.broken, rolledBack.closed, rolledBack.recording],
+    [true, false, false, true, false]);
+  assert.equal(store.data.size, 1);
+  // New challenge files start open again.
+  const replaced = { levels: levels({ ...FLAGS, message: flagOf("e") }) };
+  assert.equal((await call(store, "GET", undefined, { manifest: replaced })).recording, true);
+});
+
+test("of two solves that race, only the one that wrote the record is told so", async () => {
+  const store = memoryStore();
+  // Both requests read the record before either has written it.
+  const racing = { ...store, get: async () => null };
+  assert.equal((await post(racing, FLAGS.message)).recorded, true);
+  const second = await post(racing, FLAGS.message);
+  assert.deepEqual([second.correct, second.recorded], [true, false]);
+  assert.equal(store.data.size, 1);
+});
+
+test("a body that says it is too long is refused unread", async () => {
+  const request = new Request("https://example.invalid/api/challenge", {
+    method: "POST", body: JSON.stringify({ flag: FLAGS.one }), headers: { "content-length": "100000" },
+  });
+  const store = memoryStore();
+  const response = await handle(request, () => store, async () => ({ levels: levels() }), { live: true });
+  assert.equal(response.status, 400);
+  assert.equal(store.data.size, 0);
 });
 
 test("only the live deploy writes: previews and older deploys can only read", async () => {

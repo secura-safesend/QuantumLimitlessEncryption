@@ -19,8 +19,30 @@ set -eu
 cd "$(dirname "$0")"
 out="$(mkdir -p "${1:-../site/pkg}" && cd "${1:-../site/pkg}" && pwd)"
 build=/tmp/qle-wasm-build
+# Cargo also reads .cargo/config.toml in every folder above the one it builds
+# in, and any user can create /tmp/.cargo. Hold /tmp/.cargo, empty, for the
+# length of the build, so that nobody else can, and refuse to build if someone
+# else already has, or if /.cargo exists.
+if [ -e /.cargo ]; then
+  echo "wasm/build.sh: /.cargo exists, and cargo would read it; remove it first" >&2
+  exit 1
+fi
+if [ -e /tmp/.cargo ] || [ -L /tmp/.cargo ]; then
+  # Acceptable only if it is an empty folder of ours, left by a killed run.
+  if [ -L /tmp/.cargo ] || [ ! -d /tmp/.cargo ] || [ -n "$(ls -A /tmp/.cargo)" ] ||
+    [ -z "$(find /tmp/.cargo -prune -user "$(id -u)")" ]; then
+    echo "wasm/build.sh: /tmp/.cargo exists, and cargo would read it; remove it first" >&2
+    exit 1
+  fi
+else
+  # Fails if another user creates it first.
+  mkdir -m 700 /tmp/.cargo
+fi
+trap 'rm -rf "$build"; rmdir /tmp/.cargo 2>/dev/null || true' EXIT
+trap 'exit 1' HUP INT TERM
 rm -rf "$build"
-mkdir -p "$build"
+# Without -p, this fails if another user has created the folder meanwhile.
+mkdir -m 700 "$build"
 (cd .. && tar -cf - --exclude=target rust wasm) | (cd "$build" && tar -xf -)
 cargo_home="${CARGO_HOME:-$HOME/.cargo}"
 sep="$(printf '\037')"
@@ -37,5 +59,4 @@ for module in qle_wasm qle_policy_wasm; do
   wasm-bindgen --target web --no-typescript --out-dir "$out" \
     "target/wasm32-unknown-unknown/release/$module.wasm"
 done
-rm -rf "$build"
 ls -l "$out"

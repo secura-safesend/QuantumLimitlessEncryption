@@ -97,7 +97,7 @@
     <div id="password-fields" hidden>
       <label for="password">Password</label>
       <div class="row">
-        <input id="password" type="password" autocomplete="off" placeholder="at least 12 characters, hard to guess">
+        <input id="password" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="at least 12 characters, hard to guess">
         <button type="button" id="suggest" class="button small">Suggest a passphrase</button>
       </div>
       <p id="password-status" class="status" role="status"></p>
@@ -106,7 +106,7 @@
 
     <h3>1. Encrypt</h3>
     <label for="message">Message</label>
-    <textarea id="message" rows="3">Hello from QLE.</textarea>
+    <textarea id="message" rows="3" spellcheck="false" autocapitalize="off" autocorrect="off">Hello from QLE.</textarea>
     <label for="file-input">…or a file (used instead of the message)</label>
     <div class="row"><input id="file-input" type="file"><button type="button" id="clear-file" class="button small">Clear file</button></div>
     <div class="row">
