@@ -21,7 +21,10 @@ path = "src/main.rs"
 # parallel-kdf: compute Argon2id's four lanes on four threads (rayon), about
 # four times faster. The result is identical either way.
 # Build with --no-default-features for a pure-Rust, single-threaded library.
+# ct-hooks: lets the constant-time harness in rust/ct learn which secret-derived
+# values are public by design (src/ct.rs). Never needed otherwise.
 default = ["fast-aes", "parallel-kdf"]
+ct-hooks = []
 fast-aes = ["dep:aws-lc-rs"]
 parallel-kdf = ["argon2/parallel"]
 
@@ -38,7 +41,7 @@ argon2 = { version = "0.6", default-features = false, features = ["alloc", "zero
 subtle = "2"
 zeroize = "1"
 getrandom = { version = "0.4", features = ["sys_rng"] }
-base64 = "0.22"
+base64ct = { version = "1.8", features = ["alloc"] }
 ml-dsa = { version = "0.1", default-features = false, features = ["alloc", "zeroize", "rand_core"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

@@ -2,17 +2,104 @@
 
 ## Stability policy
 
-QLE is at **draft 0.1**. Until a version is declared stable:
+QLE is at **draft 0.2**. Until a version is declared stable:
 
 - the file format and key formats **may change without notice**, and files written by
   one draft may not be readable by the next;
 - the Rust API may change in any release;
 - nothing here should be used to protect real data.
 
-Once the format is declared stable, any incompatible change will use a new magic value
-(`QLE2`, ...) so that old and new files can never be confused.
+Every incompatible change to the file format uses a new magic value (`QLE2` for format
+version 2, `QLE3` for the next), so that files of different versions can never be
+confused. Once a format version is declared stable, it will not change. So far nothing
+has been dropped: draft 0.2 reads every file that draft 0.1 wrote, and no end date has
+been set for reading version 1 ([`docs/MIGRATION.md`](docs/MIGRATION.md)).
 
-## Unreleased (draft 0.1)
+## Draft 0.2 (unreleased)
+
+The tools write format version 2 by default and still read version 1, which is frozen.
+Most of this release acts on the December 2026 review
+([`docs/THREAT-REVIEW-2026-12.md`](docs/THREAT-REVIEW-2026-12.md)); its status note says
+which recommendations are done. Like everything in this file, the work was AI-assisted
+and has not been reviewed independently.
+
+### Format version 2 (`QLE2`, [`docs/SPEC.md`](docs/SPEC.md))
+- Key exchange adds FrodoKEM-1344-SHAKE, which rests on unstructured lattices, as a
+  third component: a file stays confidential unless P-384, ML-KEM-1024 and
+  FrodoKEM-1344 all fail (R-46). A public key is 23,185 bytes and each recipient adds
+  23,409 bytes to a file.
+- Password files use Argon2id (256 to 2048 MiB, 1 to 4 passes; the tool's default is
+  1024 MiB and 3 passes) instead of PBKDF2.
+- Signatures are composite: ML-DSA-87 and ECDSA P-384 sign one message that names the
+  composite, and both must verify (R-47). Writers verify each new signature before
+  writing it (R-48).
+- One secret key serves both versions; `qle pub` and `qle sigpub` take `--format 1|2`.
+- Version 1 ([`docs/SPEC-V1.md`](docs/SPEC-V1.md)) is unchanged. It is still written
+  with `--format 1`, for deployments that must use only NIST-approved algorithms.
+- Specification clarifications: ECDSA hashes the signed message once; point
+  coordinates must be below the field prime; there is no `QLE2SEC_` form; which
+  generators may supply randomness; the order of the shared secrets in the combiner
+  and why; the `signing_public_keys` field of the version 2 vector manifest.
+
+### Library and command-line tool
+- `decrypt` is all-or-nothing: it returns plaintext only after every chunk and any
+  signature have been checked. `decrypt_streaming` writes as it goes, for callers that
+  can discard its output.
+- Signing reports failure instead of panicking (ml-dsa's fallible `sign_randomized`),
+  as does the file-key wrap; Argon2id memory is reserved fallibly and wiped after use.
+- Recipients of mixed versions are refused, as are version 1 keys without
+  `--format 1`, rather than silently changing the file's version.
+- New passwords need at least 12 characters and 10^12 guesses by zxcvbn's estimate, in
+  the tool and on the website. `qle passphrase` draws 5 to 12 words (default 6, about
+  77 bits) from the EFF Large Wordlist.
+- `qle reencrypt` moves a file to version 2 without a plaintext copy on disk, and
+  writes nothing if the source fails to verify ([`docs/MIGRATION.md`](docs/MIGRATION.md)).
+  It says when a signature or a pre-shared key is not carried over, and when `--sign`
+  replaces the original signer.
+- `qle fingerprint` prints the fingerprint of a key received from someone else, or of
+  each key in a file, so that it can be compared with its owner's. Given a secret key,
+  it refuses without echoing it.
+- On Linux, output is an unnamed `O_TMPFILE` file linked into place only on success,
+  so nothing is left behind even after SIGKILL.
+- A secret key's text form reaches only the constant-time base64 decoder (`base64ct`
+  replaces `base64`), and the library marks the secret-derived values that are public
+  by design for the constant-time harness (feature `ct-hooks`, off by default). P-384
+  public keys, each file's ephemeral key among them, are encoded from their
+  coordinates, because `sec1`'s encoder branched on a tag byte derived from the secret.
+- The pure-Rust build compiles without warnings for Windows, which remains untested and
+  unsupported (register 8.15).
+
+### Assurance
+- Constant-time checks of the compiled code: a Valgrind harness ([`rust/ct`](rust/ct))
+  runs key generation, encryption and decryption in every mode of both versions,
+  signing, and each primitive alone, with every random byte the library draws marked
+  secret, in the default and the pure-Rust builds, with three controls, and is a CI
+  gate. It found no leak of a key, password or
+  plaintext; 29 reports in third-party code are accepted with their reasons. The
+  compiled cryptographic code contains no hardware division (the cause of KyberSlash).
+- Project Wycheproof's test vectors (2,272 cases for AES-256-GCM, HMAC and HKDF with
+  SHA-384, PBKDF2, P-384 ECDH and ECDSA, ML-KEM-1024 and ML-DSA-87) run against the
+  crates QLE uses, called as QLE calls them (`rust/tests/wycheproof.rs`).
+- FrodoKEM known-answer tests from the FrodoKEM team's reference implementation run in
+  both implementations.
+- Fuzzing: four targets covering both versions; two campaigns before this release, the
+  first of which showed that libFuzzer had kept two targets to inputs of a few bytes,
+  since fixed ([`rust/fuzz/README.md`](rust/fuzz/README.md)); and a weekly CI run of 30
+  minutes per target on four cores.
+- CI also runs weekly and on demand; tests Linux aarch64 and macOS on Apple silicon
+  besides Linux x86-64; installs the Python dependencies from a hash-checked lock file
+  (`cryptography` 51.0.1, with OpenSSL 4.1.1); and checks dependencies with `cargo
+  audit`, `cargo deny` ([`deny.toml`](deny.toml)) and `osv-scanner`, which also sees
+  advisories published only in GitHub's database.
+- New documents: the combiner's security argument
+  ([`docs/COMBINER.md`](docs/COMBINER.md)), the migration plan
+  ([`docs/MIGRATION.md`](docs/MIGRATION.md)), an advisory written in advance for the
+  case where P-384 is broken ([`docs/ADVISORY-P384.md`](docs/ADVISORY-P384.md)), and
+  the scope for an external audit ([`docs/AUDIT-SCOPE.md`](docs/AUDIT-SCOPE.md)).
+- The register covers version 2: new sections 3a (FrodoKEM) and 6a (Argon2id), rules
+  R-46 to R-48, and updated statuses for R-03, R-05, R-19a, R-30, R-31 and R-37.
+
+## Draft 0.1
 
 ### Format
 - First draft of the QLE1 format: ML-KEM-1024 and P-384 hybrid, AES-256-GCM chunks,

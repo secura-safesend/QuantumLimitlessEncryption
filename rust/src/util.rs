@@ -7,6 +7,7 @@ use aes_gcm::{Aes256Gcm, Nonce};
 use hkdf::Hkdf;
 use ml_kem::{EncapsulationKey, MlKem1024};
 use p384::elliptic_curve::bigint::{NonZero, U448};
+use p384::elliptic_curve::point::AffineCoordinates;
 use sha2::{Digest, Sha384};
 use zeroize::Zeroizing;
 
@@ -27,8 +28,11 @@ pub(crate) fn random(buf: &mut [u8]) -> Result<(), Error> {
 /// Section 3: only space, tab, line feed and carriage return may surround a
 /// key's text form.
 pub(crate) fn trim_key_text(text: &str) -> &str {
-    text.trim_matches([' ', '\t', '\n', '\r'])
+    text.trim_matches(KEY_TEXT_SPACE)
 }
+
+/// The whitespace allowed around a key's text form.
+pub(crate) const KEY_TEXT_SPACE: [char; 4] = [' ', '\t', '\n', '\r'];
 
 /// HKDF-SHA-384 with an empty salt: `HKDF(ikm, empty, info, out.len())`.
 pub(crate) fn hkdf(ikm: &[u8], info: &[u8], out: &mut [u8]) {
@@ -50,6 +54,20 @@ pub(crate) fn scalar_from_wide(wide: &[u8; 56]) -> p384::SecretKey {
     let mut d_wide = Zeroizing::new([0u8; 56]);
     d_wide.copy_from_slice(d.to_be_bytes().as_ref());
     p384::SecretKey::from_slice(&d_wide[8..]).expect("scalar is in range by construction")
+}
+
+/// The 97-byte uncompressed encoding of a P-384 public key computed from a
+/// secret, marked public (`ct`). It is built from the coordinates because the
+/// `sec1` encoder branches on its tag byte, which here is derived from the
+/// secret; the tag is 0x04 for every key QLE computes, as no scalar is zero.
+pub(crate) fn encode_point(key: &p384::PublicKey) -> [u8; EC_PK] {
+    let point = key.as_affine();
+    let mut bytes = [0u8; EC_PK];
+    bytes[0] = 0x04;
+    bytes[1..49].copy_from_slice(&point.x());
+    bytes[49..].copy_from_slice(&point.y());
+    crate::ct::public_bytes(&mut bytes);
+    bytes
 }
 
 /// Only the 97-byte uncompressed encoding is accepted; the curve check is done
@@ -93,13 +111,20 @@ pub(crate) fn open_once(key: &[u8; 32], aad: &[u8], sealed: &[u8]) -> Option<Zer
 /// zero byte would give an equivalent version 1 password (rule R-27a). Version 2
 /// keeps the same rule so that one rule covers both.
 pub(crate) fn password_ok(password: &[u8]) -> bool {
-    !password.is_empty() && password.len() <= 128 && !password.contains(&0)
+    // Every byte is looked at, so the time taken does not depend on where a
+    // zero byte is.
+    let no_zero = password.iter().fold(1u8, |all, &b| all & u8::from(b != 0));
+    // Whether the password is acceptable is public: a refusal is reported.
+    crate::ct::public_bool(!password.is_empty() && password.len() <= 128 && no_zero == 1)
 }
 
 /// Exactly 32 bytes and not all zero: HKDF pads its salt with zeros, so an
 /// all-zero key would be the same as no key at all (rule R-38).
 pub(crate) fn check_psk(psk: Option<&[u8]>) -> bool {
-    psk.is_none_or(|p| p.len() == crate::PSK_LEN && p.iter().any(|&b| b != 0))
+    // OR every byte together rather than stop at the first non-zero one, so the
+    // time taken says nothing about the key.
+    // Whether the key is acceptable is public: a refusal is reported.
+    crate::ct::public_bool(psk.is_none_or(|p| p.len() == crate::PSK_LEN && p.iter().fold(0u8, |any, &b| any | b) != 0))
 }
 
 /// Read until `buf` is full or the input ends; returns the number of bytes read.

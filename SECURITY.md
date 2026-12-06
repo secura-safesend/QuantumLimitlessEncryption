@@ -20,6 +20,8 @@ publish what you found.
 
 ## Scope
 
-In scope: the specification (`docs/SPEC.md`), the Rust library and tool (`rust/`), the
-Python reference (`reference/`), the WebAssembly bindings and website (`wasm/`,
-`site/`), and the test vectors. There is no bug bounty; credit is given in the changelog. Known and accepted limitations are listed in `docs/KNOWN-ISSUES.md`.
+In scope: the specifications of both format versions (`docs/SPEC.md`,
+`docs/SPEC-V1.md`), the Rust library and tool (`rust/`), the Python reference
+(`reference/`), the WebAssembly bindings and website (`wasm/`, `site/`), the website's
+server function (`netlify/`), the test vectors, and the CI workflow
+(`.github/workflows/`). There is no bug bounty; credit is given in the changelog. Known and accepted limitations are listed in `docs/KNOWN-ISSUES.md`.

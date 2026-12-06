@@ -186,10 +186,11 @@
 
 <section id="verify">
   <h2>Verify it yourself</h2>
-  <p>Two implementations, one in Python on OpenSSL and one in Rust, must agree on 97 test-vector checks and read each other's files. The libraries underneath are also checked against NIST's own test vectors. The Rust tests run twice: once with AWS-LC for bulk encryption and once with pure-Rust code only. Both implementations were written by this project; what differs is the cryptographic code they rely on.</p>
-  <pre class="mono">pip install -r reference/python/requirements.txt
+  <p>Two implementations, one in Python on OpenSSL and one in Rust, must agree on 261 test-vector checks across both format versions and read each other's files. The libraries underneath are also checked against NIST's own test vectors, the FrodoKEM team's known answers and Project Wycheproof's edge cases. The Rust tests run twice: once with AWS-LC for bulk encryption and once with pure-Rust code only. Both implementations were written by this project; what differs is the cryptographic code they rely on. The compiled Rust code is also checked under Valgrind for branches and memory accesses that depend on secrets.</p>
+  <pre class="mono">pip install --require-hashes -r reference/python/requirements.lock
 python3 reference/python/verify_vectors.py
 python3 reference/python/verify_nist.py
+python3 reference/python/verify_frodokem_kat.py
 cargo test --release --locked --manifest-path rust/Cargo.toml
 cargo test --release --locked --no-default-features --manifest-path rust/Cargo.toml
 cargo build --release --locked --manifest-path rust/Cargo.toml
@@ -205,7 +206,7 @@ python3 reference/python/interop_test.py rust/target/release/qle</pre>
 <section id="limits">
   <h2>What QLE does not do</h2>
   <ul>
-    <li>It has not been audited or formally verified, and fuzzing has only had short runs.</li>
+    <li>It has not been audited or formally verified. Its constant-time checks cover x86-64 only, and fuzzing runs weekly rather than continuously.</li>
     <li>It cannot stop someone who can decrypt a file from making a changed copy.</li>
     <li>An unsigned file proves nothing about who sent it. A signed file proves which key signed it; knowing whose key that is remains up to you.</li>
     <li>It does not hide a file's size or how many recipients it has.</li>

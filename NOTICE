@@ -6,9 +6,9 @@ files in site/challenge/, is licensed under the Apache License, Version 2.0
 (see LICENSE).
 
 The specification and guides in docs/ and the QLE test vectors in vectors/ (all files
-except nist-acvp.json and frodokem-kat.json) are dedicated to the public domain under
-CC0 1.0 Universal (see LICENSES/CC0-1.0.txt), so that anyone may implement QLE without
-restriction.
+except nist-acvp.json, frodokem-kat.json and those in vectors/wycheproof/) are dedicated
+to the public domain under CC0 1.0 Universal (see LICENSES/CC0-1.0.txt), so that anyone
+may implement QLE without restriction.
 
 vectors/nist-acvp.json is an extract of test vectors published by the U.S. National
 Institute of Standards and Technology in its ACVP-Server project
@@ -20,6 +20,11 @@ vectors/frodokem-kat.json is taken from the known-answer tests of the FrodoKEM
 reference implementation (https://github.com/microsoft/PQCrypto-LWEKE),
 Copyright (c) Microsoft Corporation, under the MIT License, reproduced in
 LICENSES/MIT-PQCrypto-LWEKE.txt together with a note of what was changed.
+
+The files in vectors/wycheproof/ are extracts of the test vectors of Project Wycheproof
+(https://github.com/C2SP/wycheproof), started at Google and now maintained by the C2SP
+project, under the Apache License, Version 2.0 (see LICENSE). Each file names the
+upstream file and commit it was taken from, that file's SHA-256, and what was changed.
 
 rust/data/eff_large_wordlist.txt is the EFF Large Wordlist for Passphrases by the
 Electronic Frontier Foundation (https://www.eff.org/dice), used unchanged under the

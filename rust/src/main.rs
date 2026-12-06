@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufReader, BufWriter, Read, Seek, Write};
+use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
@@ -20,6 +20,8 @@ usage:
   qle keygen KEYFILE                       create a secret key file, print its public key
   qle pub [--format 1|2] KEYFILE           print the public key of a secret key file
   qle sigpub [--format 1|2] KEYFILE        print the signing public key of a secret key file
+  qle fingerprint KEY...                   print the fingerprint of each public or signing
+                                           public key (the key itself, or a file of keys)
   qle encrypt [options] INPUT OUTPUT       encrypt a file
   qle decrypt [options] INPUT OUTPUT       decrypt a file (version 1 or 2)
   qle reencrypt [options] INPUT OUTPUT     decrypt a file and encrypt it again as version 2
@@ -100,6 +102,7 @@ fn run(args: &[String]) -> Res<()> {
         "-V" | "--version" => say(&format!("qle {} (reads format versions 1 and 2, writes version 2 unless asked)", env!("CARGO_PKG_VERSION"))),
         "keygen" => keygen(one_path(rest)?),
         "pub" | "sigpub" => print_public(command, rest),
+        "fingerprint" => print_fingerprints(rest),
         "encrypt" => encrypt(rest),
         "decrypt" => decrypt(rest),
         "reencrypt" => reencrypt(rest),
@@ -149,6 +152,59 @@ fn print_public(command: &str, rest: &[String]) -> Res<()> {
     say(&key_text)?;
     note(&format!("fingerprint: {fingerprint}"));
     Ok(())
+}
+
+/// `qle fingerprint`: the fingerprint of each key given, so that people can
+/// compare a key they received with its owner's (section 3). Each argument is a
+/// key's text form or a file of them, one per line, with # comments as in -R.
+fn print_fingerprints(rest: &[String]) -> Res<()> {
+    let o = parse(rest, &[])?;
+    if o.paths.is_empty() {
+        return Err("expected at least one KEY; run `qle --help` for usage".into());
+    }
+    for given in &o.paths {
+        let trimmed = given.trim_matches([' ', '\t', '\n', '\r']);
+        if KEY_PREFIXES.iter().any(|prefix| trimmed.starts_with(prefix)) {
+            say(&describe_key(trimmed).map_err(|e| format!("argument: {e}"))?)?;
+            continue;
+        }
+        let content = Zeroizing::new(fs::read_to_string(given).map_err(|e| format!("{given}: {e}"))?);
+        let mut found = false;
+        for (number, line) in content.lines().enumerate() {
+            let line = line.split('#').next().unwrap_or("").trim_matches([' ', '\t', '\n', '\r']);
+            if !line.is_empty() {
+                say(&describe_key(line).map_err(|e| format!("{given}, line {}: {e}", number + 1))?)?;
+                found = true;
+            }
+        }
+        if !found {
+            return Err(format!("{given}: no key found"));
+        }
+    }
+    Ok(())
+}
+
+const KEY_PREFIXES: [&str; 5] = ["QLE1PUB_", "QLE2PUB_", "QLE1SIG_", "QLE2SIG_", "QLE1SEC_"];
+
+/// One output line of `qle fingerprint`. Never repeats the key's text, so that
+/// a secret key given by mistake is not echoed.
+fn describe_key(text: &str) -> Res<String> {
+    if text.starts_with("QLE1SEC_") {
+        return Err("this is a secret key, which has no fingerprint of its own; `qle pub KEYFILE` and `qle sigpub KEYFILE` print the fingerprints of its public keys".into());
+    }
+    if text.starts_with("QLE1SIG_") || text.starts_with("QLE2SIG_") {
+        let key = SigningPublicKey::from_text(text).map_err(text_error)?;
+        return Ok(format!("{}  signing public key, version {}", key.fingerprint(), key.format().number()));
+    }
+    if text.starts_with("QLE1PUB_") || text.starts_with("QLE2PUB_") {
+        let key = PublicKey::from_text(text).map_err(text_error)?;
+        return Ok(format!("{}  public key, version {}", key.fingerprint(), key.format().number()));
+    }
+    Err("not a QLE public key or signing public key".into())
+}
+
+fn text_error(e: Error) -> String {
+    e.to_string()
 }
 
 /// Options for a file that must not exist yet and that only the owner may read.
@@ -420,13 +476,15 @@ fn parse_files(args: &[String], allowed: &[&str]) -> Res<Options> {
     Ok(o)
 }
 
-/// Every recipient must have a key of the version being written.
-fn check_recipient_versions(recipients: &[PublicKey], format: Format) -> Res<()> {
+/// Every recipient must have a key of the version being written. `reencrypt`
+/// always writes version 2, so it does not suggest --format 1.
+fn check_recipient_versions(recipients: &[PublicKey], format: Format, can_choose: bool) -> Res<()> {
     match recipients.iter().find(|r| r.format() != format) {
         None => Ok(()),
         Some(other) if format == Format::V2 => Err(format!(
-            "public key {} is a version 1 key; ask its owner for their version 2 key (`qle pub KEYFILE`), or write a version 1 file with --format 1",
-            other.fingerprint()
+            "public key {} is a version 1 key; ask its owner for their version 2 key (`qle pub KEYFILE`){}",
+            other.fingerprint(),
+            if can_choose { ", or write a version 1 file with --format 1" } else { "; reencrypt writes only version 2 files" }
         )),
         Some(other) => Err(format!(
             "public key {} is a version 2 key, but --format 1 needs version 1 keys (`qle pub --format 1 KEYFILE`)",
@@ -438,8 +496,11 @@ fn check_recipient_versions(recipients: &[PublicKey], format: Format) -> Res<()>
 /// The password stretching for a new file of `format`, from --memory and
 /// --passes (version 2) or --iterations (version 1).
 fn password_kdf(o: &Options, format: Format, with_password: bool) -> Res<PasswordKdf> {
-    if !with_password && (o.iterations.is_some() || o.memory.is_some() || o.passes.is_some()) {
-        return Err("--memory, --passes and --iterations apply only to a new password".into());
+    if !with_password {
+        let given = [("--memory", o.memory.is_some()), ("--passes", o.passes.is_some()), ("--iterations", o.iterations.is_some())];
+        if let Some((name, _)) = given.iter().find(|(_, set)| *set) {
+            return Err(format!("{name} applies only when OUTPUT is locked with a password"));
+        }
     }
     match format {
         Format::V2 => {
@@ -602,7 +663,7 @@ fn with_output(output: &str, work: impl FnOnce(&mut BufWriter<File>) -> Result<(
             // No /proc, or no hard links on this filesystem: copy the finished
             // file to a named one instead.
             Err(_) => {
-                file.rewind().map_err(|e| in_context(target, e))?;
+                io::Seek::rewind(&mut file).map_err(|e| in_context(target, e))?;
                 with_named_output(target, |out| io::copy(&mut file, out).map(|_| ()).map_err(Error::Io))
             }
         };
@@ -716,7 +777,7 @@ fn encrypt(args: &[String]) -> Res<()> {
         return Err("give either recipients or --password".into());
     }
     let format = o.format.unwrap_or(Format::V2);
-    check_recipient_versions(&o.recipients, format)?;
+    check_recipient_versions(&o.recipients, format, true)?;
     let kdf = password_kdf(&o, format, o.password)?;
     let mut input = open_input(&o.paths[0])?;
     let signer = o.sign.as_deref().map(read_secret).transpose()?;
@@ -921,7 +982,7 @@ fn reencrypt(args: &[String]) -> Res<()> {
     if o.new_password == !o.recipients.is_empty() {
         return Err("give either new recipients (-r, -R) or --new-password for OUTPUT".into());
     }
-    check_recipient_versions(&o.recipients, Format::V2)?;
+    check_recipient_versions(&o.recipients, Format::V2, false)?;
     let kdf = password_kdf(&o, Format::V2, o.new_password)?;
     let mut input = Replay::new(open_input(&o.paths[0])?);
     let credentials = Credentials::from_options(&o)?;
@@ -944,8 +1005,13 @@ fn reencrypt(args: &[String]) -> Res<()> {
     let opened = result.map_err(|e| failure_message(e, &input, o.from.as_ref()))?;
     report(&opened, o.from.is_some());
     note(&format!("qle: read a version {} file; wrote a version 2 file", opened.format.number()));
-    if opened.signer.is_some() && signer.is_none() {
-        note("qle: the input was signed, but a signature cannot be carried over to a new file: the output is not signed (use --sign to sign it yourself)");
+    match (&opened.signer, &signer) {
+        (Some(_), None) => note("qle: the input was signed, but a signature cannot be carried over to a new file: the output is not signed (use --sign to sign it yourself)"),
+        (Some(original), Some(_)) => note(&format!(
+            "qle: the input was signed by {}; that signature cannot be carried over, and the output is signed by your key instead",
+            original.fingerprint()
+        )),
+        _ => {}
     }
     if psk.is_some() && new.psk.is_none() {
         note("qle: the input used a pre-shared key and the output does not (use --new-psk-file to keep one)");
@@ -967,7 +1033,7 @@ fn passphrase(args: &[String]) -> Res<()> {
     let phrase = policy::passphrase(count)?;
     say(&phrase)?;
     note(&format!(
-        "qle: {count} words chosen at random from the {} of the EFF Large Wordlist (CC BY 3.0 US): {:.0} bits",
+        "qle: {count} words chosen at random from the {} of the EFF Large Wordlist (CC BY 3.0 US): {:.1} bits",
         policy::wordlist().len(),
         policy::passphrase_bits(count)
     ));

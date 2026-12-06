@@ -1,7 +1,7 @@
 //! WebAssembly bindings for the QLE demo website. EXPERIMENTAL AND UNAUDITED.
 #![forbid(unsafe_code)]
 
-use qle::{Lock, PasswordKdf, PublicKey, SecretKey, Unlock};
+use qle::{Format, Lock, PasswordKdf, PublicKey, SecretKey, Unlock};
 use wasm_bindgen::prelude::*;
 
 /// Argon2id for passwords set on the website: the format's minimum memory, so
@@ -34,6 +34,14 @@ pub fn public_from_secret(secret_text: &str) -> Result<String, JsError> {
 pub fn signing_public_from_secret(secret_text: &str) -> Result<Vec<String>, JsError> {
     let key = SecretKey::from_text(secret_text).map_err(err)?.signing_public_key();
     Ok(vec![key.to_text(), key.fingerprint()])
+}
+
+/// The fingerprints of a secret key's signing keys, `[version 1, version 2]`, so
+/// that the page recognises the user's own signature on a file of either version.
+#[wasm_bindgen]
+pub fn signing_fingerprints_from_secret(secret_text: &str) -> Result<Vec<String>, JsError> {
+    let secret = SecretKey::from_text(secret_text).map_err(err)?;
+    Ok([Format::V1, Format::V2].map(|format| secret.signing_public_key_for(format).fingerprint()).to_vec())
 }
 
 fn seal(data: &[u8], lock: &Lock, signer_secret_text: Option<String>) -> Result<Vec<u8>, JsError> {

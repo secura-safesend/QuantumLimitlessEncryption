@@ -217,7 +217,9 @@ add("bad-password-salt", flip(pw_file, 10), None, "salt altered", password=PASSW
 add("bad-password-iterations-low", raw_password_file(msg, 1000), None,
     "iteration count below the minimum (file is otherwise correct)", password=PASSWORD)
 add("bad-password-iterations-high", pw_file[:22] + b"\xff\xff\xff\xff" + pw_file[26:], None,
-    "iteration count above the maximum; must be rejected before running PBKDF2",
+    "iteration count 2^32 - 1, above the maximum; must be rejected before running PBKDF2, "
+    "which would take hours. Only the count was changed, so the header MAC no longer matches; "
+    "the version 2 vectors test each bound with a correct MAC",
     password=PASSWORD)
 
 # ---- Public keys and text encodings ----------------------------------------------

@@ -3,8 +3,8 @@
 
 This is the standard FrodoKEM with a salt in the ciphertext, not eFrodoKEM:
 "FrodoKEM: Learning With Errors Key Encapsulation", preliminary
-standardization proposal (2023), standardised in ISO/IEC 18033-2:2006/Amd 2:2026,
-clause 14. Function names follow the algorithm names of that document
+standardization proposal (2023), standardised in ISO/IEC 18033-2:2006/Amd 2:2026.
+Function names follow the algorithm names of that document
 (Frodo.Gen, Frodo.Sample, Frodo.Pack, FrodoKEM.KeyGen, ...).
 
 Matrices are numpy arrays of uint16 and all arithmetic is modulo q = 2^16, so
@@ -15,7 +15,7 @@ known-answer tests; qle.py passes fresh operating-system randomness.
 Written for readability, not speed, and NOT constant time (decapsulation
 compares and selects with ordinary Python code). EXPERIMENTAL AND UNAUDITED.
 
-Requires: Python 3.10+, numpy.
+Requires: Python 3.12+, numpy.
 """
 from __future__ import annotations
 

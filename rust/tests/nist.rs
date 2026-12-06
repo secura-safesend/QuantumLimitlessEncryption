@@ -41,14 +41,21 @@ fn ml_kem_1024() {
         assert_eq!(k[..], bytes(t, "k")[..], "decapsulation {}", t["tcId"]);
         checked += 1;
     }
-    // Through QLE's own public-key parser: a valid P-384 point followed by the NIST key.
-    let point = qle::SecretKey::from_seed(&[0u8; 32]).public_key().as_bytes()[..97].to_vec();
+    // Through QLE's own public-key parsers: a valid P-384 point followed by the
+    // NIST key, and for version 2 also by a FrodoKEM key (any 21520 bytes are valid).
+    let v2 = qle::SecretKey::from_seed(&[0u8; 32]).public_key_for(qle::Format::V2).as_bytes().to_vec();
+    let (point, frodo) = (&v2[..97], &v2[97 + 1568..]);
     for t in v["mlkem1024_encapsulation_key_check"].as_array().unwrap() {
-        let accepted = qle::PublicKey::from_bytes(&[point.clone(), bytes(t, "ek")].concat()).is_ok();
-        assert_eq!(accepted, t["testPassed"].as_bool().unwrap(), "key check {} ({})", t["tcId"], t["reason"]);
-        checked += 1;
+        let ek = bytes(t, "ek");
+        for (version, key) in [(1, [point, &ek[..]].concat()), (2, [point, &ek[..], frodo].concat())] {
+            let parsed = qle::PublicKey::from_bytes(&key);
+            assert!(parsed.as_ref().map_or(true, |key| key.format().number() == version));
+            let accepted = parsed.is_ok();
+            assert_eq!(accepted, t["testPassed"].as_bool().unwrap(), "key check {} ({}), version {version}", t["tcId"], t["reason"]);
+            checked += 1;
+        }
     }
-    assert_eq!(checked, 70);
+    assert_eq!(checked, 80);
 }
 
 #[test]

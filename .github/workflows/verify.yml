@@ -2,10 +2,22 @@ name: verify
 on:
   push:
   pull_request:
+  schedule:
+    # Weekly, so that a new advisory against a dependency, or a change in the
+    # runners, is noticed even when nothing is pushed. The fuzz job runs only
+    # on this schedule and on demand.
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  # A newer push to the same branch supersedes a run still in progress. Each
+  # kind of event has its own group, so a push never cancels a scheduled run.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   python-reference:
+    name: Python reference (vectors, NIST, FrodoKEM known answers)
     runs-on: ubuntu-latest
     steps:
       # actions/checkout cannot fetch from a SHA-256 object-format repository,
@@ -25,11 +37,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install -r reference/python/requirements.txt
+      - name: Install the exact, hash-checked Python dependencies
+        run: pip install --require-hashes -r reference/python/requirements.lock
       - run: python3 reference/python/verify_vectors.py
       - run: python3 reference/python/verify_nist.py
+      - run: python3 reference/python/verify_frodokem_kat.py
+
   rust-and-interop:
-    runs-on: ubuntu-latest
+    name: Rust tests, interop and end-to-end (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # x86-64 Linux, aarch64 Linux and aarch64 macOS (where the CLI uses a
+        # named temporary file instead of O_TMPFILE).
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Check out
         env:
@@ -45,12 +67,28 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install -r reference/python/requirements.txt
+      - name: Install the exact, hash-checked Python dependencies
+        run: pip install --require-hashes -r reference/python/requirements.lock
+      - name: Rust toolchain (installed only where the runner image has none)
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+      - run: rustup component add clippy
       - run: cargo test --release --locked --manifest-path rust/Cargo.toml
       - name: Tests with pure-Rust cryptography only
         run: cargo test --release --locked --no-default-features --manifest-path rust/Cargo.toml
-      - run: cargo clippy --release --all-targets --manifest-path rust/Cargo.toml -- -D warnings
+      - run: cargo clippy --release --locked --all-targets --manifest-path rust/Cargo.toml -- -D warnings
+      - name: Clippy with the constant-time hooks compiled in (rust/ct)
+        run: cargo clippy --release --locked --all-targets --features ct-hooks --manifest-path rust/Cargo.toml -- -D warnings
+      - name: Compiles for Windows (pure-Rust build; not tested there)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          cargo clippy --locked --no-default-features --all-targets --target x86_64-pc-windows-gnu --manifest-path rust/Cargo.toml -- -D warnings
       - name: Still builds with the oldest supported compiler (rust-version in Cargo.toml)
+        if: matrix.os == 'ubuntu-latest'
         run: |
           rustup toolchain install 1.89.0 --profile minimal
           cargo +1.89.0 check --locked --all-targets --manifest-path rust/Cargo.toml
@@ -58,8 +96,49 @@ jobs:
       - run: python3 reference/python/interop_test.py rust/target/release/qle
       - run: python3 tests/e2e.py rust/target/release/qle
       - name: Challenge function logic
+        if: matrix.os == 'ubuntu-latest'
         run: node --test tests/challenge_function_test.mjs
+
+  constant-time:
+    name: Constant-time checks (Valgrind)
+    # Valgrind checks that no branch or memory address depends on a secret
+    # (rust/ct/README.md). The accepted reports in rust/ct/ct.supp depend on
+    # the compiler's inlining, hence the pinned toolchain; the logs are kept
+    # when a check fails.
+    runs-on: ubuntu-24.04
+    env:
+      RUSTUP_TOOLCHAIN: 1.97.0
+    steps:
+      - name: Check out
+        env:
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          TOKEN: ${{ github.token }}
+        run: |
+          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}" .
+          git fetch --depth 1 origin "$REF"
+          git checkout --detach FETCH_HEAD
+          # Do not leave the token where later steps' build scripts could read it.
+          git remote set-url origin "https://github.com/${REPO}"
+      - run: sudo apt-get update && sudo apt-get install -y valgrind
+      - run: rustup toolchain install 1.97.0 --profile minimal --component clippy
+      - run: cargo clippy --release --locked --all-targets --manifest-path rust/ct/Cargo.toml -- -D warnings
+      - name: The library's default build
+        run: sh rust/ct/run.sh
+      - name: The pure-Rust build the website uses, with software AES and POLYVAL
+        run: sh rust/ct/run.sh --pure
+      - name: Control run with nothing marked secret and no suppressions
+        run: sh rust/ct/run.sh --baseline
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: constant-time-logs
+          path: |
+            rust/ct/target/*.log
+            rust/ct/target/pure/*.log
+
   wasm-build:
+    name: Website WebAssembly matches the source
     runs-on: ubuntu-latest
     steps:
       - name: Check out
@@ -77,8 +156,15 @@ jobs:
       - name: The committed site/pkg is exactly what the source builds
         run: |
           sh wasm/build.sh
-          git diff --exit-code -- site/pkg
+          # Changed, deleted and new files all count.
+          changes=$(git status --porcelain -- site/pkg)
+          if [ -n "$changes" ]; then
+            echo "$changes"
+            exit 1
+          fi
+
   dependency-advisories:
+    name: Dependency advisories, licences and sources
     runs-on: ubuntu-latest
     steps:
       - name: Check out
@@ -92,8 +178,79 @@ jobs:
           git checkout --detach FETCH_HEAD
           # Do not leave the token where later steps' build scripts could read it.
           git remote set-url origin "https://github.com/${REPO}"
-      - run: cargo install cargo-audit --locked
-      - run: cargo audit --file rust/Cargo.lock
-      - run: cargo audit --file wasm/Cargo.lock
-      - run: cargo audit --file rust/fuzz/Cargo.lock
+      - run: cargo install cargo-audit --locked --version 0.23.0
+      - run: cargo install cargo-deny --locked --version 0.22.3
+      - name: RustSec advisories, every Rust lock file (cargo-audit)
+        run: |
+          for lock in rust/Cargo.lock wasm/Cargo.lock rust/fuzz/Cargo.lock rust/ct/Cargo.lock; do
+            cargo audit --file "$lock"
+          done
+      - name: Advisories, yanked crates, licences and sources, every Rust tree (cargo-deny, deny.toml)
+        run: |
+          for dir in rust wasm rust/fuzz rust/ct; do
+            cargo deny --manifest-path "$dir/Cargo.toml" --config deny.toml check
+          done
+      - name: OSV and GitHub advisories for Rust, Python and npm (osv-scanner)
+        run: |
+          go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
+          "$(go env GOPATH)/bin/osv-scanner" scan source \
+            -L rust/Cargo.lock -L wasm/Cargo.lock -L rust/fuzz/Cargo.lock -L rust/ct/Cargo.lock \
+            -L requirements.txt:reference/python/requirements.lock -L package-lock.json
       - run: npm audit --omit=dev
+
+  fuzz:
+    name: Fuzz ${{ matrix.target }} (weekly)
+    # Each fuzz target for half an hour on all four cores, weekly and on demand
+    # (rust/fuzz/README.md). No corpus is kept between runs; anything found is
+    # uploaded.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The decrypt target starts from the test vectors; the others from nothing.
+          - target: decrypt
+            max_len: 300000
+          - target: keys
+            max_len: 4096
+          - target: tamper
+            max_len: 4096
+          - target: roundtrip
+            max_len: 4096
+    steps:
+      - name: Check out
+        env:
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          TOKEN: ${{ github.token }}
+        run: |
+          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}" .
+          git fetch --depth 1 origin "$REF"
+          git checkout --detach FETCH_HEAD
+          # Do not leave the token where later steps' build scripts could read it.
+          git remote set-url origin "https://github.com/${REPO}"
+      - run: rustup toolchain install nightly --profile minimal
+      - run: cargo install cargo-fuzz --locked --version 0.13.2
+      - name: Seed the decrypt target with the test vectors (all but the two over 300 KB)
+        if: matrix.target == 'decrypt'
+        run: |
+          mkdir -p rust/fuzz/corpus/decrypt
+          find vectors -name '*.qle' -size -300k -exec cp {} rust/fuzz/corpus/decrypt/ \;
+      - name: Fuzz
+        env:
+          TARGET: ${{ matrix.target }}
+          MAX_LEN: ${{ matrix.max_len }}
+        # -len_control=0 allows inputs up to max_len from the start: libFuzzer
+        # otherwise grows the limit so slowly that, at a few inputs a second,
+        # tamper would never try more than one edit. -fork=4 runs four fuzzing
+        # processes; a crash still stops the run and fails the job.
+        run: |
+          cd rust
+          cargo +nightly fuzz run "$TARGET" -- -max_total_time=1800 -fork=4 -len_control=0 -max_len="$MAX_LEN"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-${{ matrix.target }}
+          path: rust/fuzz/artifacts/

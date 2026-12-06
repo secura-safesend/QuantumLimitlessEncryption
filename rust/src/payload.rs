@@ -155,7 +155,8 @@ pub(crate) fn open_batch(cipher: &ChunkCipher, first: u64, last_batch: bool, inp
                 .fold(true, |a, b| a & b)
         })
     };
-    if ok {
+    // Whether every chunk authenticated is public: the file opens or not.
+    if crate::ct::public_bool(ok) {
         Ok(end)
     } else {
         plain.zeroize();

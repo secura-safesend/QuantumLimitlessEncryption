@@ -1,0 +1,46 @@
+# cargo-deny policy for every Rust dependency tree in the repository (the library
+# and CLI, the WebAssembly build, the fuzzer and the constant-time harness). CI
+# runs it on each push and weekly:
+#
+#   cargo deny --manifest-path rust/Cargo.toml --config deny.toml check
+#
+# (and the same for wasm/, rust/fuzz/ and rust/ct/).
+
+[advisories]
+# Any RustSec advisory against a crate in a lock file fails the check, and so
+# does a yanked crate or one reported unmaintained. An advisory that does not
+# apply is ignored only with its id and the reason, here.
+yanked = "deny"
+unmaintained = "all"
+ignore = []
+
+[licenses]
+# Licences every dependency may be used under. A crate offered under several
+# licences needs only one of them here. NCSA is libFuzzer's, in the fuzzer only.
+allow = [
+    "Apache-2.0",
+    "MIT",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT-0",
+    "Unicode-3.0",
+    "NCSA",
+]
+confidence-threshold = 0.93
+# One policy covers four trees, and not every tree uses every licence.
+unused-allowed-license = "allow"
+
+[licenses.private]
+# The repository's own crates are not published and need no licence check.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+# Every dependency comes from crates.io: no other registry and no git source.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

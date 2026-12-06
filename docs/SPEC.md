@@ -1,7 +1,8 @@
 # QLE version 2 — specification (draft)
 
 **Status: draft. Experimental and unaudited.** The format may still change before it is
-declared stable; any change after that point gets a new magic value.
+declared stable. An incompatible change gets a new magic value, so that files of
+different versions are never confused.
 
 The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 Rule numbers such as R-20 refer to [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md). Version 1 is
@@ -46,8 +47,8 @@ of independently authenticated chunks with the chunk index and a final flag in t
 nonce) follows [age](https://age-encryption.org/v1) and the STREAM construction of
 Hoang, Reyhanitabar, Rogaway and Vizár. The key combiner follows the "hash everything"
 combiners of Giacon, Heuer and Poettering and of NIST SP 800-227; the composite
-signature follows the approach of RFC 10073 (both components sign one message that
-names the composite). [`COMBINER.md`](COMBINER.md) gives the security argument for
+signature follows the approach of [RFC 10073](https://www.rfc-editor.org/rfc/rfc10073)
+(both components sign one message that names the composite). [`COMBINER.md`](COMBINER.md) gives the security argument for
 the combiner and its limits.
 
 ### Standards status
@@ -65,7 +66,7 @@ NIST-approved algorithms).
 | Purpose | Algorithm | Reference |
 |---|---|---|
 | Post-quantum KEM, module lattice | ML-KEM-1024 | FIPS 203 |
-| Post-quantum KEM, unstructured lattice | FrodoKEM-1344-SHAKE, the standard (salted) variant, not eFrodoKEM | ISO/IEC 18033-2:2006/Amd 2:2026, clause 14 |
+| Post-quantum KEM, unstructured lattice | FrodoKEM-1344-SHAKE, the standard (salted) variant, not eFrodoKEM | ISO/IEC 18033-2:2006/Amd 2:2026 |
 | Classical key agreement | ECDH on P-384, shared secret = x-coordinate (48 bytes) | SP 800-56A |
 | Encryption | AES-256-GCM, 96-bit nonce, 128-bit tag | FIPS 197, SP 800-38D |
 | Key derivation | HKDF-SHA-384 | RFC 5869, SP 800-56C |
@@ -121,7 +122,7 @@ d_sig       = Scalar(HKDF(seed, empty, "QLE2 keygen ECDSA P-384", 56))      # EC
 ```
 
 - The ML-KEM-1024 key pair is `ML-KEM.KeyGen_internal(d = kem_seed[0..32], z = kem_seed[32..64])`.
-- The FrodoKEM-1344-SHAKE key pair is `Frodo.KeyGen` with its randomness input
+- The FrodoKEM-1344-SHAKE key pair is `FrodoKEM.KeyGen` with its randomness input
   `s || seedSE || z` set to `frodo_seed`, in that order: 32, 64 and 16 bytes.
 - The ML-DSA-87 key pair is `ML-DSA.KeyGen_internal(xi)`.
 - The ECDSA key pair has private scalar `d_sig`.
@@ -156,7 +157,8 @@ QLE1SEC_<base64url(seed)>
 ```
 
 The secret key keeps its version 1 prefix because the seed is the same for both
-versions.
+versions. There is no `QLE2SEC_` form: readers MUST reject it like any other unknown
+prefix.
 
 The **fingerprint** of a public key or of a signing public key is the first 32 bytes of
 the SHA-384 hash of its binary form, in lowercase hexadecimal. It is for people to
@@ -171,7 +173,8 @@ carriage return (`0x0D`). Readers MUST reject anything else, including other kin
 whitespace such as a no-break space.
 
 Implementations MUST validate a public key before use: its length, the P-384 point
-(leading `0x04`, on the curve, not the identity: R-02), and the FIPS 203
+(leading `0x04`, both coordinates less than the field prime p as SEC 1 requires, on the
+curve, not the identity: R-02), and the FIPS 203
 encapsulation-key check (R-08). Every byte string of the right length is a valid
 FrodoKEM public key. A signing public key is validated by its length and by the same
 point checks on `ecdsa_public`.
@@ -204,8 +207,8 @@ Stanzas carry no recipient identifier. A reader tries each one.
 ### 5.1 Recipient wrap key
 
 For each recipient the writer generates a fresh P-384 ephemeral key pair and performs a
-fresh encapsulation with each KEM, all with randomness from the operating system
-generator (R-11):
+fresh encapsulation with each KEM, all with randomness from the operating system's
+generator or from a cryptographic library's generator seeded from it (R-11):
 
 ```
 ss_ecdh               = ECDH(eph_secret, recipient ec_public)                   # 48 bytes
@@ -222,10 +225,13 @@ wrap_key              = HKDF(ikm  = ss_ecdh || ss_kem || ss_frodo,
 random bytes as its message `m`; FrodoKEM encapsulation uses 32 fresh random bytes as
 `mu` and 64 as `salt`. Writers MUST NOT reuse any of them.
 
-The secret from the approved scheme comes first, as in SP 800-56C and RFC 10024. The
-label names the components and their order, as SP 800-227 recommends. The transcript
-binds every ciphertext and the whole recipient public key, so the wrap key is secure if
-any one of the three components is (R-13, [`COMBINER.md`](COMBINER.md)).
+The ECDH secret comes first, then ML-KEM's, then FrodoKEM's. A secret from a
+NIST-approved scheme thus comes first, as in SP 800-56C's hybrid form `Z' = Z || T`,
+ECDH and ML-KEM are in the order RFC 10024 uses, and FrodoKEM, which is not
+NIST-approved, comes last. The label names the components and their order, as
+SP 800-227 recommends. The transcript binds every ciphertext and the whole recipient
+public key, so the wrap key is secure if any one of the three components is (R-13,
+[`COMBINER.md`](COMBINER.md)).
 
 ### 5.2 Password wrap key
 
@@ -345,7 +351,10 @@ All recipients of one file MUST have version 2 public keys.
 Every way in which a file fails to decrypt MUST produce the same error, with no
 indication of the cause (R-06). Failures of the environment, such as being unable to
 read the input, write the output or allocate Argon2id's memory, are not decryption
-failures and MAY be reported distinctly.
+failures and MAY be reported distinctly. An application MAY add a hint drawn only from
+what anyone holding the file can see and from the caller's own input, such as a file
+whose magic says version 1 when the caller named a version 2 signing key; nothing
+learned while decrypting may shape the message.
 
 ## 9. Sender signature (optional)
 
@@ -371,7 +380,10 @@ signature_block = AES-256-GCM(key = sig_key, nonce = 12 zero bytes,
 
 - ML-DSA-87 signing is the "pure" ML-DSA of FIPS 204 in its default hedged mode (fresh
   randomness for each signature).
-- ECDSA signing uses SHA-384 and a nonce `k` that is either fresh from a cryptographic
+- ECDSA hashes `signed` once: the digest `e` of FIPS 186-5 is `SHA-384(signed)`, and
+  it is not hashed again. A signing function that hashes its input is given `signed`;
+  one that takes a digest is given `SHA-384(signed)`.
+- ECDSA signing uses a nonce `k` that is either fresh from a cryptographic
   random generator or derived as in RFC 6979 with fresh randomness added (hedged). `r`
   and `s` are each written as 48 bytes. Writers MUST output the low form of `s`: if
   `s > (n - 1) / 2`, write `n - s` instead.
@@ -387,8 +399,9 @@ key and the signature, validates `ecdsa_public` (section 3), recomputes `content
 from the plaintext it decrypted, and checks **both** components:
 
 - `sig_mldsa` with `mldsa_public`, message `signed` and context `QLE2`;
-- `sig_ecdsa` with `ecdsa_public` and SHA-384 of `signed`, where `r` and `s` MUST each be
-  in `[1, n - 1]` and `s` MUST be at most `(n - 1) / 2`.
+- `sig_ecdsa` with `ecdsa_public` and the digest `SHA-384(signed)`, hashed once as when
+  signing, where `r` and `s` MUST each be in `[1, n - 1]` and `s` MUST be at most
+  `(n - 1) / 2`.
 
 Any failure is the same single decryption error as every other failure (R-06). The
 reader then reports the signer's signing public key to the caller, or compares it with
@@ -479,7 +492,10 @@ conforming implementation:
 
 - derives the listed public keys and fingerprints from the listed seeds (`keys`), and
   the listed signing public keys and fingerprints (`signing_keys`);
-- accepts or rejects each binary public key, signing public key and text key as marked;
+- accepts or rejects each binary public key (`public_keys`), binary signing public key
+  (`signing_public_keys`) and text key (`key_texts`) as marked. `signing_public_keys` is
+  new in version 2; like `public_keys`, each entry has the key in hexadecimal
+  (`public_key`), whether it is valid (`valid`) and a description (`note`);
 - decrypts every valid file to the listed SHA-256, reports the listed signer, and
   rejects every invalid file (`cases`).
 

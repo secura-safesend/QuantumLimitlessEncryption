@@ -12,7 +12,8 @@
 # anyone can check the committed file against the source:
 # - the compiler is pinned in rust-toolchain.toml;
 # - cargo mixes the absolute path of a local crate into its symbol names, so
-#   the sources are copied to one fixed place and built there;
+#   the sources are copied to one fixed place and built there (so only one
+#   build can run at a time on a machine);
 # - the path of cargo's download directory is replaced by a fixed name.
 set -eu
 cd "$(dirname "$0")"
@@ -24,9 +25,10 @@ mkdir -p "$build"
 cargo_home="${CARGO_HOME:-$HOME/.cargo}"
 sep="$(printf '\037')"
 # getrandom needs the cfg to use the browser's crypto.getRandomValues. Setting
-# flags here replaces the ones in .cargo/config.toml, so it is repeated.
-CARGO_ENCODED_RUSTFLAGS="--cfg${sep}getrandom_backend=\"wasm_js\"${sep}--remap-path-prefix=${cargo_home}=/cargo"
-export CARGO_ENCODED_RUSTFLAGS
+# flags here replaces the ones in .cargo/config.toml, so it is repeated. The
+# quotes are part of the value: rustc is given getrandom_backend="wasm_js".
+# shellcheck disable=SC2089,SC2090
+export CARGO_ENCODED_RUSTFLAGS="--cfg${sep}getrandom_backend=\"wasm_js\"${sep}--remap-path-prefix=${cargo_home}=/cargo"
 cd "$build/wasm"
 cargo build --release --locked --target wasm32-unknown-unknown --workspace
 # qle_wasm: the library. qle_policy_wasm: the password floor and passphrase

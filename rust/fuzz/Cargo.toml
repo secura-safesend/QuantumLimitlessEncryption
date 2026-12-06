@@ -11,7 +11,8 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 qle = { path = ".." }
 
-# FrodoKEM and Argon2id are too slow unoptimised.
+# cargo-fuzz builds optimised (FrodoKEM is far too slow otherwise); keep line
+# tables so that a crash report names source lines.
 [profile.release]
 debug = 1
 

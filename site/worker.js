@@ -30,7 +30,7 @@ function opened(result) {
 const ops = {
   keygen: () => qle.generate_keypair(),
   publicFromSecret: ({ secret }) => qle.public_from_secret(secret),
-  signingFingerprint: ({ secret }) => qle.signing_public_from_secret(secret)[1],
+  signingFingerprints: ({ secret }) => qle.signing_fingerprints_from_secret(secret),
   encryptRecipient: ({ data, publicKey, signer }) => qle.encrypt_to_recipient(data, publicKey, signer || undefined),
   // The same floor for new passwords as the command-line tool, checked here,
   // before any encryption, whatever the page sends.

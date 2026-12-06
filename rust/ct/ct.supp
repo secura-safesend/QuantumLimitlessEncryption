@@ -1,0 +1,213 @@
+# Memcheck suppressions for the constant-time harness (README.md explains the method).
+#
+# Each entry is a branch or memory address in a third-party crate that depends on
+# secret-derived data, has been read in the source, and is accepted for the reason
+# in its name. QLE's own secret-derived values that are public by design are not
+# here: the library marks them where they become public (rust/src/ct.rs).
+#
+# Entries are tied to the exact crate versions in rust/ct/Cargo.lock, by function
+# name or by file and line. After a dependency update a report that no longer
+# matches fails the check: read the new code and update the entry, do not widen it.
+# (Valgrind matches a src: line only against the innermost frame at an address,
+# so a src: line is used for the first frame and fun: patterns after it.)
+
+# --- ML-KEM-1024 (ml-kem 0.3) ----------------------------------------------------
+
+{
+   ml-kem SampleNTT rejection sampling of the matrix A, from the seed rho in the public encapsulation key (FIPS 203 Algorithm 7)
+   Memcheck:Cond
+   fun:*rej_uniform*
+}
+
+# --- ML-DSA-87 (ml-dsa 0.1.2) -----------------------------------------------------
+
+{
+   ml-dsa RejNTTPoly (ExpandA) rejection sampling, from the seed rho in the public key (FIPS 204 Algorithm 30)
+   Memcheck:Cond
+   fun:*coeff_from_three_bytes*
+   fun:*rej_ntt_poly*
+}
+{
+   ml-dsa RejBoundedPoly (ExpandS) rejection sampling of s1 and s2: reveals which half-bytes are rejected, which are discarded and independent of those kept (FIPS 204 Algorithm 31)
+   Memcheck:Cond
+   fun:*coeff_from_half_byte*
+   fun:*coeffs_from_byte*
+   fun:*rej_bounded_poly*
+}
+{
+   ml-dsa SampleInBall: the challenge c is in the signature, and for a rejected attempt it is a hash of the commitment w1, which needs no protection (FIPS 204 Algorithm 29)
+   Memcheck:Cond
+   fun:*sample_in_ball*
+}
+{
+   ml-dsa SampleInBall: the same, for the positions written
+   Memcheck:Value8
+   fun:*sample_in_ball*
+}
+{
+   ml-dsa signing loop: the test on z, which passes with a probability that does not depend on the key (FIPS 204 Algorithm 7, step 23)
+   Memcheck:Cond
+   src:src/signing.rs:356
+   fun:*raw_sign_randomized*
+}
+{
+   ml-dsa signing loop: the test on r0 (FIPS 204 Algorithm 7, step 23)
+   Memcheck:Cond
+   src:src/signing.rs:357
+   fun:*raw_sign_randomized*
+}
+{
+   ml-dsa signing loop: the tests on ct0 and on the number of hints (FIPS 204 Algorithm 7, step 28)
+   Memcheck:Cond
+   src:src/signing.rs:366
+   fun:*raw_sign_randomized*
+}
+{
+   ml-dsa MakeHint: the result is checked for None, which never happens (None is a value no bool takes)
+   Memcheck:Cond
+   fun:expect<hybrid_array::Array<bool,*
+   ...
+   fun:try_raw_sign_mu<*
+}
+{
+   ml-dsa ExpandMask: unpacking y asserts each 20-bit value is at most 2^20 - 1, which always holds (FIPS 204 Algorithm 34)
+   Memcheck:Cond
+   src:src/encode.rs:76
+   ...
+   fun:try_raw_sign_mu<*
+}
+{
+   ml-dsa sigEncode: encoding z of the finished signature, which is public (FIPS 204 Algorithm 26)
+   Memcheck:Cond
+   src:src/encode.rs:61
+   ...
+   fun:encode_z<*
+}
+{
+   ml-dsa sigEncode: the same, inlined into QLE's make_block, whose only range encoding is z of the signature it made
+   Memcheck:Cond
+   src:src/encode.rs:61
+   ...
+   fun:*qle*sign*make_block*
+}
+{
+   ml-dsa sigEncode: encoding the hint of the finished signature, which is public (FIPS 204 Algorithm 26)
+   Memcheck:Cond
+   fun:*Hint*bit_pack*
+}
+
+# --- P-384 (p384 0.14, elliptic-curve 0.14, ecdsa 0.17, sec1 0.8) ----------------
+
+{
+   p384 SecretKey::from_slice on the scalar QLE derives, which is in [1, n - 1] by construction (scalar_from_wide): the check always passes
+   Memcheck:Cond
+   fun:from<*
+   ...
+   fun:*scalar_from_wide*
+}
+{
+   p384 SecretKey::from_bytes: the same check
+   Memcheck:Cond
+   src:src/secret_key.rs:142
+   ...
+   fun:*scalar_from_wide*
+}
+{
+   ecdsa RFC 6979: a candidate nonce outside [1, n - 1] is rejected, which happens with probability below 2^-190 for P-384
+   Memcheck:Cond
+   fun:*fill_next_k*
+}
+{
+   ecdsa signing: CtOption checks on the nonce and its inverse, which always exist, and on r and s, which are the signature
+   Memcheck:Cond
+   fun:from<*
+   ...
+   fun:*sign_prehashed*
+}
+{
+   ecdsa signing: the same checks, as unwrap
+   Memcheck:Cond
+   fun:unwrap<*
+   ...
+   fun:*sign_prehashed*
+}
+{
+   ecdsa signing: r and s are non-zero; they are the signature
+   Memcheck:Cond
+   fun:*from_scalars*
+   ...
+   fun:*sign_prehashed*
+}
+{
+   ecdsa signing: the recovery id compares r with the x-coordinate of R, equal unless x >= n (probability below 2^-190); r is in the signature
+   Memcheck:Cond
+   fun:bcmp
+   ...
+   fun:*sign_prehashed*
+}
+{
+   ecdsa normalize_s: s of the finished signature, which is public
+   Memcheck:Cond
+   fun:unwrap<*
+   ...
+   fun:*normalize_s*
+}
+
+# --- AES-256-GCM ----------------------------------------------------------------
+
+{
+   aes-gcm 0.11: whether the tag matched, which is public (decryption fails or succeeds)
+   Memcheck:Cond
+   fun:*decrypt_inout_detached*
+}
+{
+   aes-gcm 0.11: the same, inlined without a name into QLE's payload decryption
+   Memcheck:Cond
+   src:src/lib.rs:301
+   ...
+   fun:*qle::payload::open_batch*
+}
+{
+   aead 0.6: decrypt_in_place returns early when the tag did not match, which is public
+   Memcheck:Cond
+   fun:branch<(), aead::Error>
+   fun:decrypt_in_place<aes_gcm::AesGcm<*
+}
+{
+   aws-lc 0.47: whether the GCM tag matched (the result of CRYPTO_memcmp), which is public
+   Memcheck:Cond
+   src:e_aes.c:1200
+   fun:aead_aes_gcm_open_gather
+}
+
+# --- base64ct 1.8.3 ----------------------------------------------------------------
+
+{
+   base64ct: whether the encoding was valid, which is public (the key is accepted or refused)
+   Memcheck:Cond
+   src:src/encoding.rs:96
+}
+{
+   base64ct: whether the last block is in canonical form, which is public
+   Memcheck:Cond
+   src:src/encoding.rs:326
+}
+
+# --- Argon2id (argon2 0.6) ---------------------------------------------------------
+# After the first half of the first pass, Argon2id chooses the blocks it reads
+# from the data it has computed (RFC 9106 section 3.4). The argon2i check runs
+# the same code with data-independent addressing and must pass with no
+# suppressions at all, which shows that this is the only dependence.
+
+{
+   argon2id data-dependent addressing (RFC 9106 section 3.4)
+   Memcheck:Cond
+   ...
+   fun:*fill_blocks*
+}
+{
+   argon2id data-dependent addressing: the address of the block read
+   Memcheck:Value8
+   ...
+   fun:*fill_blocks*
+}

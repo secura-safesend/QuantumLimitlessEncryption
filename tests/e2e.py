@@ -193,15 +193,21 @@ def damaged_in_transit(d):
 
 @scenario
 def interrupted(d):
-    """Interrupted run: Ctrl-C and kill during decryption leave nothing behind"""
+    """Interrupted run: Ctrl-C, hang-up and kill during decryption leave nothing behind"""
     key, pub = keypair(d, "me")
     size = max(BIG_MIB, 256) << 20
     with open(d / "in", "wb") as f:
         f.truncate(size)
     qle("encrypt", "-r", pub, d / "in", d / "f.qle")
-    hit = 0
-    for sig in (signal.SIGINT, signal.SIGTERM):
+    hit = runs = 0
+    signals = [signal.SIGINT, signal.SIGTERM, signal.SIGHUP]
+    # SIGKILL cannot be caught: only Linux's unnamed O_TMPFILE output survives it
+    # without a trace (R-30); elsewhere a .qle-tmp- file can remain.
+    if sys.platform.startswith("linux"):
+        signals.append(signal.SIGKILL)
+    for sig in signals:
         for delay in (0.02, 0.08):
+            runs += 1
             p = subprocess.Popen([BIN, "decrypt", "-k", key, d / "f.qle", d / "out"],
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             time.sleep(delay)
@@ -214,7 +220,8 @@ def interrupted(d):
                 os.remove(d / "out")  # finished before the signal arrived
             assert not leftovers(d), f"temporary file left after signal {sig}"
     assert hit > 0, "no run was actually interrupted; increase QLE_E2E_BIG_MIB"
-    return f"{hit} of 4 runs interrupted mid-way; no partial or temporary file remained"
+    names = "/".join(s.name for s in signals)
+    return f"{hit} of {runs} runs interrupted mid-way ({names}); no partial or temporary file remained"
 
 
 @scenario
@@ -307,8 +314,14 @@ def version_1_migration(d):
     assert (d / "out1").read_bytes() == (d / "in").read_bytes()
     # The version 2 signing key does not vouch for a version 1 file.
     qle("decrypt", "-k", key, "--from", d / "me2.sig", d / "old.qle", d / "out2", ok=False)
-    # Migration: the same key, now as version 2, signed again.
-    qle("reencrypt", "-k", key, "--from", d / "me1.sig", "-r", pub, "--sign", key, d / "old.qle", d / "new.qle")
+    # reencrypt writes only version 2, so it does not suggest --format 1 for a version 1 key.
+    r = subprocess.run([BIN, "reencrypt", "-k", str(key), "-r", pub1, str(d / "old.qle"), str(d / "x.qle")], capture_output=True, text=True)
+    assert r.returncode != 0 and "only version 2" in r.stderr and "--format 1" not in r.stderr, r.stderr
+    # Migration: the same key, now as version 2, signed again; the tool says the
+    # original signature was replaced.
+    r = subprocess.run([BIN, "reencrypt", "-k", str(key), "--from", str(d / "me1.sig"), "-r", pub, "--sign", str(key),
+                        str(d / "old.qle"), str(d / "new.qle")], capture_output=True, text=True)
+    assert r.returncode == 0 and "signed by your key instead" in r.stderr, r.stderr
     assert (d / "new.qle").read_bytes()[:4] == b"QLE2"
     qle("decrypt", "-k", key, "--from", d / "me2.sig", d / "new.qle", d / "out3")
     assert (d / "out3").read_bytes() == (d / "in").read_bytes()
@@ -387,6 +400,36 @@ def cross_implementation(d):
     qle("encrypt", "-r", pub, d / "in", d / "rs.qle")
     assert ref.decrypt((d / "rs.qle").read_bytes(), seed=seed) == msg
     return "both directions"
+
+
+@scenario
+def fingerprints(d):
+    """Fingerprints: a key received from someone can be compared with its owner's"""
+    key = d / "alice.key"
+    owner = {}
+    for command, fmt in (("pub", 2), ("pub", 1), ("sigpub", 2), ("sigpub", 1)):
+        if not key.exists():
+            qle("keygen", key)
+        r = subprocess.run([BIN, command, "--format", str(fmt), str(key)], capture_output=True, text=True, check=True)
+        printed = r.stderr.split("fingerprint: ")[1].strip()
+        owner[(command, fmt)] = (r.stdout.strip(), printed)
+    # The key itself, or a file of keys with comments; each line names the kind and version.
+    for (command, fmt), (text, printed) in owner.items():
+        kind = "public key" if command == "pub" else "signing public key"
+        assert qle("fingerprint", text) == f"{printed}  {kind}, version {fmt}"
+    (d / "keys.txt").write_text("# Alice\n" + "\n".join(text for text, _ in owner.values()) + "  # end\n")
+    lines = qle("fingerprint", d / "keys.txt").splitlines()
+    assert [line.split()[0] for line in lines] == [printed for _, printed in owner.values()], lines
+    # A secret key is refused without being echoed; so is anything else.
+    secret = key.read_text().strip()
+    r = subprocess.run([BIN, "fingerprint", str(key)], capture_output=True, text=True)
+    assert r.returncode != 0 and "secret key" in r.stderr and secret not in r.stderr + r.stdout, r.stderr
+    r = subprocess.run([BIN, "fingerprint", secret], capture_output=True, text=True)
+    assert r.returncode != 0 and secret not in r.stderr + r.stdout, r.stderr
+    qle("fingerprint", owner[("pub", 2)][0][:-1], ok=False)  # one character short
+    (d / "empty.txt").write_text("# nothing\n")
+    qle("fingerprint", d / "empty.txt", ok=False)
+    return "4 key kinds match their owner's fingerprints; secret keys refused unechoed"
 
 
 @scenario

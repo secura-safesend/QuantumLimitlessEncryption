@@ -17,6 +17,7 @@
 //! ```
 #![forbid(unsafe_code)]
 
+mod ct;
 mod keys;
 mod payload;
 mod sign;
@@ -24,6 +25,9 @@ mod util;
 mod wrap;
 
 use std::io::{self, Read, Write};
+
+#[cfg(feature = "ct-hooks")]
+pub use ct::set_public_hook;
 
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
@@ -386,7 +390,9 @@ fn encrypt_inner(input: &mut impl Read, output: &mut impl Write, lock: &Lock, ps
             body.extend_from_slice(&wrap::wrap(format, &wrap_key, &file_key)?);
         }
     }
-    let (mac, payload_key) = file_keys(format, &file_key, psk, &body);
+    let (mut mac, payload_key) = file_keys(format, &file_key, psk, &body);
+    // The header MAC goes into the file: public by design, like the stanzas.
+    ct::public_bytes(&mut mac);
     output.write_all(&body)?;
     output.write_all(&mac)?;
     let root = payload::seal_all(input, output, &payload_key, signer.is_some())?;
@@ -515,7 +521,8 @@ pub fn decrypt_streaming(
     let mut found = None;
     for file_key in &candidates {
         let (mac, payload_key) = file_keys(format, file_key, psk, &body);
-        if bool::from(mac.ct_eq(&stored_mac)) {
+        // Whether this candidate's MAC matched is public: the file opens or not.
+        if ct::public_bool(bool::from(mac.ct_eq(&stored_mac))) {
             found = Some((payload_key, signature_key(format, file_key, psk, &mac)));
             break;
         }

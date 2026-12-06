@@ -5,8 +5,31 @@
 > independent expert review. Several of its sources are only days old, and some, the NSA's
 > December advisory in particular, could be read only through secondary reporting. Rule
 > numbers such as R-14 refer to [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md), which was updated
-> with this review's findings on the same date. Of the recommendations at the end, the one
-> to bring that register up to date has been applied; the others are open.
+> with this review's findings on the same date. The text below is kept as written; where
+> it says "NOT YET" or "unverified", see the register for the current state.
+>
+> **What has been done since (draft 0.2, [`CHANGELOG.md`](../CHANGELOG.md)).** Of the
+> recommendations at the end:
+>
+> - **Done:** wider dependency monitoring (weekly CI, `osv-scanner` and `cargo deny`,
+>   `cryptography>=51.0.1` with a hash-checked lock file); aarch64 Linux and Apple
+>   Silicon CI jobs; the signing and output fixes (fallible signing, each signature
+>   verified before it is written, all-or-nothing decryption as the library default,
+>   `O_TMPFILE` and `linkat` on Linux); the password floor and `qle passphrase`;
+>   format version 2 with Argon2id, FrodoKEM-1344 and composite ML-DSA-87 and ECDSA
+>   P-384 signatures; `qle reencrypt` and [`MIGRATION.md`](MIGRATION.md); the pre-written
+>   advisory, [`ADVISORY-P384.md`](ADVISORY-P384.md).
+> - **Done differently:** constant time is checked in the compiled code with Valgrind
+>   in the manner of ctgrind, as a CI gate, rather than with BINSEC or dudect; it covers
+>   x86-64 only ([`rust/ct/README.md`](../rust/ct/README.md)).
+> - **Partly done:** fuzzing runs weekly in CI on four targets, not continuously, and
+>   keeps no corpus; Wycheproof vectors are added for every primitive listed. The
+>   combiner has a written analysis from published results
+>   ([`COMBINER.md`](COMBINER.md)), not a formal one, and is not aligned with CatKDF or
+>   HPKE-PQ, whose defined combinations do not include FrodoKEM.
+> - **Prepared, not done:** the external audit. Its scope is in
+>   [`AUDIT-SCOPE.md`](AUDIT-SCOPE.md); commissioning it is a decision for the project's
+>   owners.
 
 ## Summary: QLE's algorithms survive 2026; its assurance lags
 
@@ -291,7 +314,7 @@ The first five items close the assurance gap that the 2025–2026 record identif
 | 2 — next release | Replace the 12-character password rule with an entropy floor or a built-in passphrase generator (six diceware words, about 77 bits), and publish the guess-rate figures. | 600,000–1,000,000 iterations add only about 2^20 work per guess; a password in the first 10^8 model guesses falls in about 6.5 GPU-hours |
 | 2 — done | **Applied on 6 December 2026, with this review.** Bring the register up to date. In KNOWN-ISSUES 3.2, note that RFC 10024 and RFC 9980 are published, the CFRG framework is at draft -12, and the LAMPS composite KEM is in the RFC Editor queue; cite SP 800-227 and ETSI CatKDF. Replace the "not independently confirmed" libcrux line with RUSTSEC-2025-0133 and ePrint 2026/192. Add IR 8547's deprecation of P-384, the December 2026 events (keeping the undisclosed classical weakness and the lattice papers as separate entries) and age 1.4.0. Correct DEPENDENCIES.md to crypto-bigint "0.7.9 or later". | The register was last reviewed on 4 Dec 2026, before most December events ([KNOWN-ISSUES](KNOWN-ISSUES.md)). RUSTSEC-2026-0387 lists ">= 0.7.6" as patched, but its text says "Upgrade to v0.7.9 or later", and 0.7.6–0.7.8 are yanked. QLE's 0.7.11 pin is unaffected ([RUSTSEC-2026-0387](https://rustsec.org/advisories/RUSTSEC-2026-0387.html)) |
 | 3 — format v2 | Make Argon2id the default password KDF outside FIPS deployments, and keep PBKDF2 as the option for the NIST route. | BSI and OWASP prefer Argon2id; NIST's memory-hard addition is still undrafted |
-| 3 — format v2 | Diversify signatures with a composite of ML-DSA-87 and either ECDSA P-384 (in the style of RFC 10073) or, for archival signing, SLH-DSA. Avoid Ed25519. | BSI and ANSSI require hybrid lattice signatures; Bernstein's ~25% estimate of severe first-release ML-DSA bugs; the NSA's inventory flags EdDSA |
+| 3 — format v2 | Diversify signatures with a composite of ML-DSA-87 and either ECDSA P-384 (in the style of [RFC 10073](https://www.rfc-editor.org/rfc/rfc10073)) or, for archival signing, SLH-DSA. Avoid Ed25519. | BSI and ANSSI require hybrid lattice signatures; Bernstein's ~25% estimate of severe first-release ML-DSA bugs; the NSA's inventory flags EdDSA |
 | 3 — format v2 | Offer a key-encapsulation component that does not rest on structured lattices for long-lived archives: FrodoKEM-1344 (BSI-recommended) now, or HQC once its FIPS is published. Document the pre-shared key as the hedge for the highest-value files. | CIRG encourages "hybrids that combine schemes based on different mathematical foundations" and reports no quantum improvement against unstructured lattices; P-384 is no quantum hedge |
 | 3 — format v2 | Obtain a formal analysis of the combiner and consider aligning with ETSI CatKDF HKDFwSHA384_P384_ML-KEM-1024 or HPKE-PQ's MLKEM1024-P384 ([HPKE-PQ](https://www.ietf.org/archive/id/draft-ietf-hpke-pq-05.txt)) once final. Keep binding the ML-KEM ciphertext and key, stay on SHA-384, and name the algorithm suite in the domain-separation label. | R-14 has no proof; SP 800-227 says the domain separator "should" identify the composite scheme; the NSA prohibits SHA-3 as a general-purpose hash |
 | 3 — format v2 | Ship a re-encryption command and publish the v1-to-v2 migration plan before it is needed. | QLE has no forward secrecy and one suite per version; age 1.4.0 and OMB M-26-15 both tell users to re-encrypt long-lived data |

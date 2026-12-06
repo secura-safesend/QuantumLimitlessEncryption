@@ -223,6 +223,24 @@ export function public_from_secret(secret_text) {
 }
 
 /**
+ * The fingerprints of a secret key's signing keys, `[version 1, version 2]`, so
+ * that the page recognises the user's own signature on a file of either version.
+ * @param {string} secret_text
+ * @returns {string[]}
+ */
+export function signing_fingerprints_from_secret(secret_text) {
+    const ptr0 = passStringToWasm0(secret_text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.signing_fingerprints_from_secret(ptr0, len0);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v2 = getArrayJsValueFromWasm0(ret[0], ret[1]);
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v2;
+}
+
+/**
  * `[signing_public_text, fingerprint]` of the version 2 signing key for a secret key text.
  * @param {string} secret_text
  * @returns {string[]}

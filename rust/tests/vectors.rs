@@ -224,3 +224,38 @@ fn versions_share_no_key() {
     assert_ne!(s1.as_bytes(), &s2.as_bytes()[..2592]);
     assert_eq!(sk.public_key(), SecretKey::from_text(&sk.to_text()).unwrap().public_key());
 }
+
+/// The secret key's text form: whitespace around it is allowed, anything else is
+/// refused, and no input makes the parser panic.
+#[test]
+fn secret_key_text_edges() {
+    let sk = SecretKey::from_seed(&[5u8; 32]);
+    let text = sk.to_text().to_string();
+    for ok in [text.clone(), format!("{text}\n"), format!("  \t{text}\r\n"), format!("\n\n{text}  ")] {
+        assert_eq!(SecretKey::from_text(&ok).unwrap().public_key(), sk.public_key(), "{ok:?}");
+    }
+    let body = &text[8..];
+    for bad in [
+        String::new(),
+        "QLE1SEC_".to_string(),
+        format!("QLE1SEC_{}", &body[..42]),
+        format!("{text}A"),
+        format!("{text} x"),
+        format!("{text}\u{e9}"),
+        format!("QLE1SEC_{}\u{e9}{}", &body[..20], &body[21..]),
+        format!("QLE1SEC_\u{1f511}{}", &body[4..]),
+        format!("x{text}"),
+        format!("qle1sec_{body}"),
+        format!("QLE2SEC_{body}"),
+        format!("QLE1SEC_{}=", &body[..42]),
+        format!("QLE1SEC_{}+", &body[..42]),
+    ] {
+        assert!(SecretKey::from_text(&bad).is_err(), "{bad:?}");
+    }
+    // The last character carries 2 bits of padding, which must be zero.
+    let last = body.as_bytes()[42];
+    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let value = alphabet.find(char::from(last)).unwrap();
+    let other = alphabet.as_bytes()[(value & !0x3) | ((value + 1) & 0x3)] as char;
+    assert!(SecretKey::from_text(&format!("QLE1SEC_{}{other}", &body[..42])).is_err());
+}

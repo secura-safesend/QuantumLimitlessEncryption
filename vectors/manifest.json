@@ -555,7 +555,7 @@
   {
    "name": "bad-password-iterations-high",
    "file": "bad-password-iterations-high.qle",
-   "note": "iteration count above the maximum; must be rejected before running PBKDF2",
+   "note": "iteration count 2^32 - 1, above the maximum; must be rejected before running PBKDF2, which would take hours. Only the count was changed, so the header MAC no longer matches; the version 2 vectors test each bound with a correct MAC",
    "seed": null,
    "password": "correct horse battery staple",
    "psk": null,

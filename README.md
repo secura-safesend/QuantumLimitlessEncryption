@@ -6,11 +6,15 @@
 > in the changelog were done the same way. No independent expert has reviewed any of it.
 
 QLE is an open, post-quantum encryption format for files and messages. It encrypts to
-public keys or to a password, and the sender can sign. It uses **only NIST-standardised algorithms**; the way it
-combines them is its own design, set out in a public specification that anyone can
-implement and check.
+public keys or to a password, and the sender can sign. It uses only published,
+well-studied algorithms; the way it combines them is its own design, set out in a public
+specification that anyone can implement and check.
 
-It does not invent new ciphers, and it has no algorithm choices to get wrong.
+It does not invent new ciphers, and each format version has one fixed set of algorithms,
+so there are no choices to get wrong. Version 2, the default, adds two algorithms that
+are not on NIST's list where they buy something: FrodoKEM-1344, a key exchange that does
+not rest on structured lattices, and the Argon2id password hash. Version 1 uses only
+NIST-standardised algorithms and remains available for deployments that require that.
 
 About the name: "Quantum Limitless" is a project name, not a technical claim. QLE runs
 on ordinary computers and uses conventional cryptography chosen to resist attack by
@@ -18,20 +22,20 @@ quantum computers. Like every encryption system it has limits, and the specifica
 states them: about 192-bit classical security, files up to 256 TiB, at most 1024
 recipients.
 
-| Layer | Choice | Standard |
-|---|---|---|
-| Key exchange | ML-KEM-1024 and ECDH P-384 | FIPS 203, SP 800-56A |
-| Combining the two | HKDF-SHA-384 over both secrets and ciphertexts | QLE-specific; no published proof |
-| Encryption | AES-256-GCM in 64 KiB chunks | FIPS 197, SP 800-38D |
-| Key derivation and header MAC | HKDF / HMAC with SHA-384 | SP 800-56C, FIPS 198-1 |
-| Password mode | PBKDF2-HMAC-SHA-512 | SP 800-132 |
-| Sender signature (optional) | ML-DSA-87 over the header and content, then encrypted | FIPS 204; how it is bound to the file is QLE-specific |
-| Optional | Pre-shared key mixed into key derivation | — |
+| Layer | Version 2 (default) | Version 1 | Standard |
+|---|---|---|---|
+| Key exchange | ML-KEM-1024, ECDH P-384 and FrodoKEM-1344 | ML-KEM-1024 and ECDH P-384 | FIPS 203, SP 800-56A; FrodoKEM: not NIST |
+| Combining them | HKDF-SHA-384 over every secret and ciphertext | the same, over two | QLE-specific; argument in [`docs/COMBINER.md`](docs/COMBINER.md), no published proof |
+| Encryption | AES-256-GCM in 64 KiB chunks | the same | FIPS 197, SP 800-38D |
+| Key derivation and header MAC | HKDF / HMAC with SHA-384 | the same | SP 800-56C, FIPS 198-1 |
+| Password mode | Argon2id | PBKDF2-HMAC-SHA-512 | RFC 9106; SP 800-132 |
+| Sender signature (optional) | ML-DSA-87 and ECDSA P-384, both required | ML-DSA-87 | FIPS 204, FIPS 186-5; how it is bound to the file is QLE-specific |
+| Optional | Pre-shared key mixed into key derivation | the same | — |
 
-ML-KEM-1024, ML-DSA-87, AES-256 and SHA-384/512 are drawn from the NSA's CNSA 2.0 list. P-384 and
-PBKDF2 are NIST-approved but not on that list. The composition is **not** a
-NIST-approved scheme. QLE is **not** FIPS validated or compliant, and is **not** endorsed
-by the NSA or any government body.
+ML-KEM-1024, ML-DSA-87, AES-256 and SHA-384/512 are drawn from the NSA's CNSA 2.0 list.
+P-384 and PBKDF2 are NIST-approved but not on that list; FrodoKEM-1344 and Argon2id are
+on neither. The composition is **not** a NIST-approved scheme. QLE is **not** FIPS
+validated or compliant, and is **not** endorsed by the NSA or any government body.
 
 ## Should you use this or age?
 
@@ -43,11 +47,14 @@ QLE exists to explore a different set of choices in the open:
 
 - larger parameter sets (ML-KEM-1024, P-384, AES-256, SHA-384), where age uses
   ML-KEM-768, X25519 and ChaCha20-Poly1305;
+- a third key-exchange component, FrodoKEM-1344, which rests on unstructured lattices,
+  so that a break of structured lattices (ML-KEM) alone does not open a version 2 file;
 - an optional pre-shared key (32 random bytes, kept secret) that keeps a file's content
-  safe even if both public-key algorithms fail;
+  safe even if every public-key algorithm fails;
 - a binary header made only of fixed-size fields, with no parsing options;
 - sender signatures built into the format, bound to the exact file and its recipients,
-  and encrypted so that only readers of the file learn who signed it;
+  encrypted so that only readers of the file learn who signed it, and in version 2
+  made with both a lattice and an elliptic-curve algorithm;
 - chunks processed in parallel; measured speeds are in [`docs/VERIFY.md`](docs/VERIFY.md).
 
 Whether those choices are worth a new format is an open question, and until QLE has
@@ -55,13 +62,14 @@ been independently reviewed the honest answer for production use is age.
 
 ## Verify it yourself
 
-Two implementations must agree on 97 test-vector checks (69 files, 5 key derivations,
-23 key-parsing cases), and each must read what the other writes. The libraries
-underneath are also checked against NIST's own ML-KEM-1024 and ML-DSA-87 vectors.
-You need Python 3.10 or later, Rust 1.89 or later, and a C compiler:
+Two implementations must agree on 261 test-vector checks (97 for version 1 and 164 for
+version 2: 166 files, 10 key derivations and 85 key-parsing cases), and each must read
+what the other writes. The libraries underneath are also checked against NIST's own
+ML-KEM-1024 and ML-DSA-87 vectors, the FrodoKEM team's known answers and 2,272 cases of
+Project Wycheproof. You need Python 3.12 or later, Rust 1.89 or later, and a C compiler:
 
 ```bash
-pip install -r reference/python/requirements.txt
+pip install --require-hashes -r reference/python/requirements.lock
 ```
 
 ```bash
@@ -81,8 +89,8 @@ cargo test --release --locked --no-default-features --manifest-path rust/Cargo.t
 ```
 
 The last command uses pure-Rust code for everything, so it shares no cryptographic code
-with the Python side. More in [`docs/VERIFY.md`](docs/VERIFY.md), including what cannot
-be verified yet.
+with the Python side. More in [`docs/VERIFY.md`](docs/VERIFY.md), including the
+constant-time checks of the compiled code, fuzzing, and what cannot be verified yet.
 
 ## Try it
 
@@ -128,7 +136,13 @@ The tool never overwrites a file, so remove these before running the commands ag
 rm /tmp/qle-readme.key /tmp/qle-readme.sig /tmp/readme.qle /tmp/readme.copy /tmp/readme-signed.qle /tmp/readme-signed.copy
 ```
 
-Use `-p` for a password instead of keys. `rust/target/release/qle --help` lists every option.
+Before you rely on a key someone sent you, compare its fingerprint with the one its
+owner sees, in person or by phone: `qle fingerprint` prints it for a key or a file of
+keys, and `qle pub` and `qle sigpub` print the owner's. Use `-p` for a password instead
+of keys; `qle passphrase` makes a strong one, and a weak new password is refused. To
+move a version 1 file to version 2, use `qle reencrypt`
+([`docs/MIGRATION.md`](docs/MIGRATION.md)).
+`rust/target/release/qle --help` lists every option.
 
 To use the library from Rust, see the example at the top of `rust/src/lib.rs`. It is
 not yet published to a package registry, and Cargo cannot fetch this repository as a
@@ -139,13 +153,19 @@ dependency.
 
 | Document | What it is for |
 |---|---|
-| [`docs/SPEC.md`](docs/SPEC.md) | The exact format and key schedule |
+| [`docs/SPEC.md`](docs/SPEC.md) | The exact format and key schedule of version 2 |
+| [`docs/SPEC-V1.md`](docs/SPEC-V1.md) | Version 1, frozen |
+| [`docs/COMBINER.md`](docs/COMBINER.md) | Why combining the key exchanges this way is sound, and what is not proven |
+| [`docs/MIGRATION.md`](docs/MIGRATION.md) | Moving from version 1 to version 2 |
 | [`docs/IMPLEMENTING.md`](docs/IMPLEMENTING.md) | Step-by-step guide and checklist for your own implementation |
 | [`docs/VERIFY.md`](docs/VERIFY.md) | How to check every claim from this repository |
 | [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md) | What QLE protects, against whom, and what it leaves to you |
 | [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) | Known weaknesses of each building block, the rule for each, and what enforces it today |
 | [`docs/THREAT-REVIEW-2026-12.md`](docs/THREAT-REVIEW-2026-12.md) | How QLE stands against the encryption news of 2025 and 2026, including the December 2026 disclosures, and what to do next |
 | [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) | The cryptographic libraries each implementation relies on |
+| [`docs/AUDIT-SCOPE.md`](docs/AUDIT-SCOPE.md) | The scope and briefing for an external audit |
+| [`docs/ADVISORY-P384.md`](docs/ADVISORY-P384.md) | An advisory written in advance, for the case where P-384 is broken |
+| [`rust/ct/README.md`](rust/ct/README.md), [`rust/fuzz/README.md`](rust/fuzz/README.md) | The constant-time checks and the fuzz targets |
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed, and the stability policy |
 | [`SECURITY.md`](SECURITY.md) | How to report a vulnerability |
 
@@ -159,8 +179,12 @@ wasm/               WebAssembly bindings for the website; wasm/build.sh rebuilds
 challenge/          generator for the public decryption challenge
 reference/python/   readable reference implementation, vector and interop tests
 rust/               Rust library and `qle` command-line tool (streaming; files up to 256 TiB)
+rust/fuzz/          coverage-guided fuzz targets
+rust/ct/            constant-time checks under Valgrind
 tests/              end-to-end tests of the tool and tests of the server function
-vectors/            test files: 20 valid, 49 that must be rejected, plus manifest.json and NIST's vectors
+vectors/            version 1 test files (20 valid, 49 that must be rejected) and manifest.json;
+                    vectors/v2/ the same for version 2 (21 and 76); NIST's, the FrodoKEM
+                    team's and Project Wycheproof's vectors
 ```
 
 ## Website and challenge
@@ -207,27 +231,32 @@ What the site's operator must do to keep that record honest:
   function refuses to write outside the published production deploy, but a pull
   request could remove that check.
 
-## What QLE does not do (version 1)
+## What QLE does not do
 
 - An unsigned file proves nothing about who sent it. A signed file proves which key
   signed it; knowing whose key that is remains up to you.
 - It does not hide file size or the number of recipients.
 - It has no forward secrecy: a stolen secret key decrypts past files.
-- It has not been audited or formally verified. Fuzzing has only had short runs.
+- It has not been audited or formally verified. Its constant-time checks cover x86-64
+  only, and fuzzing runs weekly rather than continuously.
 - It cannot stop someone who can decrypt a file from making a changed copy. Only a
   signature, checked against a sender you name, tells you who wrote what you received.
-- Password mode uses PBKDF2, which resists guessing less well than newer password hashes. Prefer keys.
+- No password hash can save a weak password. Version 2 uses Argon2id; version 1 uses
+  PBKDF2, which resists guessing far less well. Prefer keys.
 
 ## Roadmap
 
-Sustained fuzzing and constant-time checks in CI, published packages, a formal analysis of the combiner,
-and an external audit.
+Continuous fuzzing with a kept corpus, constant-time checks on aarch64 and WebAssembly
+and a statistical timing test, published packages, an independent review of the
+combiner argument, and an external audit ([`docs/AUDIT-SCOPE.md`](docs/AUDIT-SCOPE.md)).
 
 ## Licence
 
 Code, including the website, is licensed under [Apache-2.0](LICENSE). The
-specification, guides and QLE's own test vectors (`docs/`, and `vectors/` except
-`nist-acvp.json`) are dedicated to the public domain under
+specification, guides and QLE's own test vectors (`docs/`, and `vectors/` except the
+three third-party sets below) are dedicated to the public domain under
 [CC0 1.0](LICENSES/CC0-1.0.txt), so anyone may implement QLE freely.
-`vectors/nist-acvp.json` is NIST's work, redistributed under NIST's own terms. See
-[`NOTICE`](NOTICE).
+`vectors/nist-acvp.json` is NIST's work, redistributed under NIST's own terms;
+`vectors/frodokem-kat.json` comes from the FrodoKEM team's reference implementation
+(MIT licence); `vectors/wycheproof/` holds extracts of Project Wycheproof (Apache-2.0).
+See [`NOTICE`](NOTICE).

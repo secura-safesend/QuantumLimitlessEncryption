@@ -1,2 +1,5 @@
-cryptography>=50
-numpy
+# Floors for anyone installing by hand. CI installs the exact, hash-checked
+# versions in requirements.lock (regenerate it with the command at its top).
+# cryptography 51.0.1 bundles OpenSSL 4.1.1, which has the latest security fixes.
+cryptography>=51.0.1
+numpy>=2.3

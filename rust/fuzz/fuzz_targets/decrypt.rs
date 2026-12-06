@@ -35,8 +35,14 @@ fuzz_target!(|data: &[u8]| {
                 (Err(_), Err(_)) => {}
                 _ => panic!("streaming and all-or-nothing decryption disagree"),
             }
-            for sender in &keys.senders {
-                let _ = qle::decrypt(&mut &data[..], &unlock, psk, Some(sender));
+            // Naming a sender only adds a condition: a file that opens still
+            // opens exactly when that key signed it. (A file that does not open
+            // cannot open with a sender named; that is not run, to save time.)
+            if let Ok(opened) = &whole {
+                for sender in &keys.senders {
+                    let named = qle::decrypt(&mut &data[..], &unlock, psk, Some(sender));
+                    assert_eq!(named.is_ok(), opened.signer.as_ref() == Some(sender));
+                }
             }
         }
     }

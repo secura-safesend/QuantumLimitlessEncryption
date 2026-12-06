@@ -1,0 +1,36 @@
+[package]
+name = "qle-ct"
+version = "0.0.0"
+publish = false
+edition = "2021"
+description = "Constant-time checks for QLE under Valgrind (see README.md)"
+
+[dependencies]
+# ct-hooks: the library tells the harness which secret-derived values are public
+# by design (rust/src/ct.rs).
+qle = { path = "..", default-features = false, features = ["ct-hooks"] }
+crabgrind = "0.6"
+# The primitives QLE uses, at the same versions, for checks of each one alone.
+ml-kem = { version = "0.3", features = ["hazmat", "zeroize"] }
+frodo-kem-rs = { version = "0.10", default-features = false, features = ["frodo1344shake"] }
+p384 = { version = "0.14", features = ["ecdh", "ecdsa"] }
+aes-gcm = "0.11"
+hkdf = "0.13"
+hmac = "0.13"
+sha2 = "0.11"
+pbkdf2 = "0.13"
+argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
+ml-dsa = { version = "0.1", default-features = false, features = ["alloc", "rand_core"] }
+getrandom = { version = "0.4", features = ["sys_rng"] }
+
+[features]
+# The library's defaults. Build with --no-default-features to check the pure-Rust
+# build (RustCrypto AES-GCM for the payload, one thread), which the website uses.
+default = ["fast-aes", "parallel-kdf"]
+fast-aes = ["qle/fast-aes"]
+parallel-kdf = ["qle/parallel-kdf"]
+
+[profile.release]
+debug = 1
+
+[workspace]

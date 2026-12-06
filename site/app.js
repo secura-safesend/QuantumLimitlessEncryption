@@ -190,14 +190,14 @@ $("decrypt").addEventListener("click", () =>
       const secret = keyText($("secret-key").value);
       if (!secret) throw new Error("A secret key is needed to decrypt.");
       result = await call("decryptSecret", { data, secret });
-      mine = await call("signingFingerprint", { secret });
+      mine = await call("signingFingerprints", { secret });
     } else {
       result = await call("decryptPassword", { data, password: $("password").value.normalize("NFC") });
     }
     showPlaintext(result.data);
     const who = !result.signer
       ? "Not signed: nothing proves who sent it."
-      : result.signer === mine
+      : mine && result.signer === mine[result.version - 1]
         ? "Signature valid: signed by the secret key above."
         : `Signature valid: signed by a key with fingerprint ${result.signer}. Check that fingerprint with the sender.`;
     status("decrypt-status", `Decrypted and verified ${bytesLabel(result.data.length)} (format version ${result.version}). ${who}`, "good");

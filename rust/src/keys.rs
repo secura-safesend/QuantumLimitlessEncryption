@@ -2,15 +2,13 @@
 
 use std::fmt;
 
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use base64::Engine;
+use base64ct::{Base64UrlUnpadded, Encoding};
 use ml_dsa::MlDsa87;
 use ml_kem::kem::KeyExport;
 use ml_kem::{DecapsulationKey, MlKem1024};
-use p384::elliptic_curve::sec1::ToSec1Point;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::util::{derive, fingerprint, parse_kem_key, parse_point, random, scalar_from_wide, trim_key_text, EC_PK};
+use crate::util::{derive, encode_point, fingerprint, parse_kem_key, parse_point, random, scalar_from_wide, trim_key_text, EC_PK, KEY_TEXT_SPACE};
 use crate::{Error, Format};
 
 /// FrodoKEM-1344-SHAKE, the standard (salted) variant.
@@ -62,8 +60,9 @@ impl SecretKey {
         let okm = derive::<120>(seed, b"QLE1 keygen");
         let ec = scalar_from_wide(okm[..56].try_into().expect("56 bytes"));
         let kem = kem_from_seed(&okm[56..]);
-        let mut bytes = ec.public_key().to_sec1_point(false).as_bytes().to_vec();
+        let mut bytes = encode_point(&ec.public_key()).to_vec();
         bytes.extend_from_slice(&kem.encapsulation_key().to_bytes());
+        crate::ct::public_bytes(&mut bytes);
         let v1 = ExchangeKeys { ec, kem, public: PublicKey { bytes, format: Format::V1 } };
 
         // Version 2 (section 3): one label per component.
@@ -72,9 +71,10 @@ impl SecretKey {
         let frodo_seed = derive::<112>(seed, b"QLE2 keygen FrodoKEM-1344-SHAKE");
         let (frodo_public, frodo) = FRODO.generate_keypair_from_seed(&frodo_seed[..]).expect("112-byte seed");
         let mut bytes = Vec::with_capacity(PUBLIC_KEY_LEN_V2);
-        bytes.extend_from_slice(ec.public_key().to_sec1_point(false).as_bytes());
+        bytes.extend_from_slice(&encode_point(&ec.public_key()));
         bytes.extend_from_slice(&kem.encapsulation_key().to_bytes());
         bytes.extend_from_slice(frodo_public.value());
+        crate::ct::public_bytes(&mut bytes);
         let v2 = ExchangeKeys { ec, kem, public: PublicKey { bytes, format: Format::V2 } };
 
         SecretKey { seed: Zeroizing::new(*seed), v1, v2, frodo }
@@ -112,8 +112,9 @@ impl SecretKey {
         .encode()
         .to_vec();
         if format == Format::V2 {
-            bytes.extend_from_slice(self.ecdsa_v2().public_key().to_sec1_point(false).as_bytes());
+            bytes.extend_from_slice(&encode_point(&self.ecdsa_v2().public_key()));
         }
+        crate::ct::public_bytes(&mut bytes);
         SigningPublicKey { bytes, format }
     }
 
@@ -135,18 +136,32 @@ impl SecretKey {
     /// Text form: `QLE1SEC_` followed by base64url. One seed serves both versions,
     /// so the prefix stays the version 1 one.
     pub fn to_text(&self) -> Zeroizing<String> {
+        // Encoded in place, in constant time, so no copy of the seed is left.
+        let mut body = Zeroizing::new([0u8; 43]);
+        let encoded = Base64UrlUnpadded::encode(&self.seed[..], &mut body[..]).expect("43 bytes encode 32");
         let mut text = Zeroizing::new(String::with_capacity(SEC_PREFIX.len() + 43));
         text.push_str(SEC_PREFIX);
-        URL_SAFE_NO_PAD.encode_string(&self.seed[..], &mut text);
+        text.push_str(encoded);
         text
     }
 
     /// Parse the text form.
     pub fn from_text(text: &str) -> Result<Self, Error> {
-        let body = trim_key_text(text).strip_prefix(SEC_PREFIX).ok_or(Error::InvalidInput("not a QLE secret key"))?;
-        let raw = Zeroizing::new(URL_SAFE_NO_PAD.decode(body).map_err(|_| Error::InvalidInput("bad secret key encoding"))?);
-        let seed: &[u8; 32] = raw[..].try_into().map_err(|_| Error::InvalidInput("bad secret key length"))?;
-        Ok(Self::from_seed(seed))
+        // Only the 43 characters after the prefix are secret. The whitespace and
+        // prefix around them are examined; they themselves go only to the
+        // constant-time decoder (base64ct does no table lookups on the text).
+        let rest = text.trim_start_matches(KEY_TEXT_SPACE).strip_prefix(SEC_PREFIX).ok_or(Error::InvalidInput("not a QLE secret key"))?;
+        let Some((body, after)) = rest.as_bytes().split_at_checked(43) else {
+            return Err(Error::InvalidInput("bad secret key length"));
+        };
+        if !after.iter().all(|&b| KEY_TEXT_SPACE.contains(&char::from(b))) {
+            return Err(Error::InvalidInput("bad secret key length"));
+        }
+        let mut seed = Zeroizing::new([0u8; 32]);
+        match Base64UrlUnpadded::decode(body, &mut seed[..]) {
+            Ok(decoded) if decoded.len() == 32 => Ok(Self::from_seed(&seed)),
+            _ => Err(Error::InvalidInput("bad secret key encoding")),
+        }
     }
 }
 
@@ -175,7 +190,7 @@ fn decode_text(text: &str, kind: &str, v1_prefix: &str, v2_prefix: &str, lengths
     } else {
         return Err(Error::InvalidInput(if kind == "public" { "not a QLE public key" } else { "not a QLE signing public key" }));
     };
-    let raw = URL_SAFE_NO_PAD.decode(body).map_err(|_| Error::InvalidInput("bad key encoding"))?;
+    let raw = Base64UrlUnpadded::decode_vec(body).map_err(|_| Error::InvalidInput("bad key encoding"))?;
     let expected = match format {
         Format::V1 => lengths[0],
         Format::V2 => lengths[1],
@@ -230,7 +245,7 @@ impl PublicKey {
             Format::V1 => "QLE1PUB_",
             Format::V2 => "QLE2PUB_",
         };
-        format!("{prefix}{}", URL_SAFE_NO_PAD.encode(&self.bytes))
+        format!("{prefix}{}", Base64UrlUnpadded::encode_string(&self.bytes))
     }
 
     /// Parse the text form of either version.
@@ -291,7 +306,7 @@ impl SigningPublicKey {
             Format::V1 => "QLE1SIG_",
             Format::V2 => "QLE2SIG_",
         };
-        format!("{prefix}{}", URL_SAFE_NO_PAD.encode(&self.bytes))
+        format!("{prefix}{}", Base64UrlUnpadded::encode_string(&self.bytes))
     }
 
     /// Parse the text form of either version.

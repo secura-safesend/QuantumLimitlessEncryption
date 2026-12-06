@@ -55,9 +55,15 @@ pub(crate) fn make_block(format: Format, signer: &SecretKey, sig_key: &[u8; 32],
             inner.extend_from_slice(&ecdsa.normalize_s().to_bytes());
         }
     }
+    // The signature is not secret (it is encrypted only to hide who signed),
+    // and verification may take time that depends on it and on the content
+    // root: see open_block.
+    crate::ct::public_bytes(&mut inner);
+    let mut root = root.to_vec();
+    crate::ct::public_bytes(&mut root);
     // R-48: never write a signature that does not verify.
     let (key_bytes, signature) = inner.split_at(public.as_bytes().len());
-    if !verify(format, key_bytes, signature, mac, root) {
+    if !verify(format, key_bytes, signature, mac, &root) {
         return Err(Error::Internal("a signature just made did not verify"));
     }
     seal_once(sig_key, format.labels().signature_block, &inner)
@@ -91,9 +97,17 @@ fn verify(format: Format, key_bytes: &[u8], signature: &[u8], mac: &[u8], root: 
 
 /// Decrypt and verify a signature block; returns the signer's public key.
 pub(crate) fn open_block(format: Format, block: &[u8], sig_key: &[u8; 32], mac: &[u8], root: &[u8]) -> Option<SigningPublicKey> {
-    let inner = open_once(sig_key, format.labels().signature_block, block)?;
+    let mut inner = open_once(sig_key, format.labels().signature_block, block)?;
+    // Verification uses no secret key. The signer's public key and signature are
+    // encrypted only to hide who signed. The content root is a hash of the
+    // plaintext; ECDSA verification time depends on it only through
+    // u1 = z * s^-1, masked by s, which outsiders do not have, and ML-DSA only
+    // hashes it. This timing is accepted (rust/ct/README.md).
+    crate::ct::public_bytes(&mut inner);
+    let mut root = root.to_vec();
+    crate::ct::public_bytes(&mut root);
     let (key_bytes, signature) = inner.split_at_checked(format.signing_public_key_len())?;
-    if !verify(format, key_bytes, signature, mac, root) {
+    if !verify(format, key_bytes, signature, mac, &root) {
         return None;
     }
     SigningPublicKey::from_bytes(key_bytes).ok()

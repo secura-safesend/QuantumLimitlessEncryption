@@ -7,8 +7,8 @@ version 2, "SPEC-V1 5.1" is version 1). Decryption reads both versions; the
 magic value at the start of a file says which.
 EXPERIMENTAL AND UNAUDITED: do not use to protect real data.
 
-Requires: Python 3.10+, cryptography >= 50 (for ML-KEM-1024, ML-DSA-87 and
-Argon2id), numpy (for FrodoKEM-1344, in frodokem.py).
+Requires: Python 3.12+, cryptography >= 51.0.1 (for ML-KEM-1024, ML-DSA-87 and
+Argon2id; requirements.txt), numpy (for FrodoKEM-1344, in frodokem.py).
 """
 from __future__ import annotations
 

@@ -3,12 +3,11 @@
 
 use ml_kem::kem::Decapsulate;
 use ml_kem::{EncapsulationKey, MlKem1024};
-use p384::elliptic_curve::sec1::ToSec1Point;
 use sha2::{Digest, Sha384, Sha512};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::keys::{PublicKey, SecretKey, FRODO, KEM_PK};
-use crate::util::{hkdf, open_once, out_of_memory, parse_kem_key, parse_point, random, scalar_from_wide, seal_once, EC_PK};
+use crate::util::{encode_point, hkdf, open_once, out_of_memory, parse_kem_key, parse_point, random, scalar_from_wide, seal_once, EC_PK};
 use crate::{Error, Format};
 
 const KEM_CT: usize = 1568;
@@ -77,11 +76,12 @@ pub(crate) fn make_stanza(recipient: &PublicKey, file_key: &[u8; 32]) -> Result<
     let mut wide = Zeroizing::new([0u8; 56]);
     random(&mut wide[..])?;
     let ephemeral = scalar_from_wide(&wide);
-    let ephemeral_public = ephemeral.public_key().to_sec1_point(false);
+    // Public by design: it is written into the stanza.
+    let ephemeral_public = encode_point(&ephemeral.public_key());
     let ss_ecdh = p384::ecdh::diffie_hellman(ephemeral.to_nonzero_scalar(), ec_public.as_affine());
     let (kem_ct, ss_kem) = ml_kem_encapsulate(&kem_public)?;
     let mut stanza = Vec::with_capacity(format.stanza_len());
-    stanza.extend_from_slice(ephemeral_public.as_bytes());
+    stanza.extend_from_slice(&ephemeral_public);
     stanza.extend_from_slice(&kem_ct);
     let wrap_key = match format {
         Format::V1 => recipient_wrap_key(format, &[ss_ecdh.raw_secret_bytes(), &ss_kem[..]], &stanza, bytes),
