@@ -15,10 +15,11 @@ cargo install cargo-fuzz --locked --version 0.13.2
 ```
 
 Seed the `decrypt` target with the test vectors of both versions (all but the two over
-300 KB), then run it for five minutes:
+300 KB), then run it for five minutes. Each copy is named after its path, because the two
+versions' vectors share 65 file names:
 
 ```bash
-mkdir -p rust/fuzz/corpus/decrypt && find vectors -name '*.qle' -size -300k -exec cp {} rust/fuzz/corpus/decrypt/ \;
+mkdir -p rust/fuzz/corpus/decrypt && find vectors -name '*.qle' -size -300k | while read -r f; do cp "$f" "rust/fuzz/corpus/decrypt/$(echo "$f" | tr / _)"; done
 ```
 
 ```bash
@@ -27,7 +28,7 @@ cd rust && cargo +nightly fuzz run decrypt -- -max_total_time=300 -max_len=30000
 
 Password-mode files are parsed but never key-stretched here, because Argon2id (or
 600,000 rounds of PBKDF2) per input would make fuzzing useless; that path is covered by
-the test vectors and `tests/robustness.rs`.
+the test vectors and `rust/tests/robustness.rs`.
 
 The other targets need no seed files. Give `tamper` and `roundtrip` `-len_control=0`:
 libFuzzer otherwise starts with tiny inputs and lengthens them only as fast as it runs,
@@ -73,7 +74,10 @@ per target, no seed files except the test vectors for `decrypt`):
 The logs showed that libFuzzer's length limit had grown only to 8 bytes for `tamper`
 and 4 bytes for `roundtrip`: `tamper` had only ever made one edit at a time, and
 `roundtrip` had never encrypted more than 3 bytes, so no chunk boundary was reached.
-`decrypt` was not affected, because its seed files set the length. Three changes
+`decrypt` was not affected, because its seed files set the length. It did start from
+fewer seeds than intended, 99 rather than 164: the seeding command given here at the time
+copied both versions' vectors into one folder, where the 65 names they share overwrote
+each other. The command above keeps every file. Three changes
 followed: `-len_control=0` for these targets, here and in CI; `roundtrip` now takes the
 plaintext's length from its input, and checks the file's exact length and a wrong
 pre-shared key of the right length; and `decrypt` checks the expected sender exactly,

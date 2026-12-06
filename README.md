@@ -191,7 +191,7 @@ vectors/            version 1 test files (20 valid, 49 that must be rejected) an
 
 `site/` is a static website with an in-browser demo (the Rust library compiled to
 WebAssembly), a speed test, and a three-level decryption challenge. Levels 1 and 2 are
-deliberately weakened and solvable; level 3 is QLE as specified. To preview locally:
+deliberately weakened and solvable; level 3 is QLE format version 1 as specified. To preview locally:
 
 ```bash
 python3 -m http.server --directory site 8000

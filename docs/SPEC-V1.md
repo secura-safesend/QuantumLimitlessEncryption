@@ -367,9 +367,10 @@ in `manifest.json`. A conforming implementation:
 - decrypts every valid file to the listed SHA-256 and rejects every invalid file (`cases`).
   A case may name `expect_sender` (the seed of the sender the reader must require) and
   `signed_by` (the seed of the signer a successful reader must report; absent or null
-  for an unsigned file). The `sig-bad-*` cases include a signature block moved between
-  files, content re-encrypted by a recipient under the file's own keys, and a signature
-  re-encrypted for a new recipient. `ok-insider-removed-signature` and
+  for an unsigned file). The `sig-bad-*` cases include content re-encrypted by a recipient
+  under the file's own keys and a signature re-encrypted for a new recipient. A
+  signature block moved between files is tested by the Rust test
+  `signed_file_tampering_is_rejected` (`rust/tests/robustness.rs`), not by a vector. `ok-insider-removed-signature` and
   `bad-insider-removed-signature` are the same bytes: a file from which a recipient
   removed the sender's signature, accepted as unsigned and refused when the reader
   names the sender.

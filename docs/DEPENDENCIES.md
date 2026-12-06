@@ -1,7 +1,8 @@
 # Cryptographic dependencies
 
-QLE implements no cryptographic primitive itself, with one exception noted below (the
-Python reference's FrodoKEM). This table lists what each implementation relies on.
+QLE implements no cryptographic primitive itself, with two exceptions in the Python
+reference, noted below: its FrodoKEM, and HKDF, which it builds from the standard
+library's HMAC. This table lists what each implementation relies on.
 **Audit status has not been confirmed from primary sources for any of them**; treat
 every entry as unaudited until a report is cited here.
 
@@ -22,7 +23,7 @@ every entry as unaudited until a report is cited here.
 | `zeroize` | Wiping secrets from memory | |
 | `base64ct` (RustCrypto) | The text form of keys, including the secret key | Written to run in constant time; the constant-time harness checks the secret key's decoding. Replaced `base64` in 0.2.0 |
 | `crypto-bigint` (RustCrypto, through `p384`) | Reducing a 56-byte secret to a P-384 scalar | Version 0.7.9 or later. Timing advisory RUSTSEC-2026-0387 was first fixed in 0.7.6, but 0.7.6 to 0.7.8 were yanked |
-| `ctrlc`, `rpassword`, `unicode-normalization`, `zxcvbn`; `nix` on Linux | Used only by the command-line tool: clean-up on interrupt, password prompt, password normalisation, the strength estimate for new passwords, and unnamed output files (`O_TMPFILE`, `linkat`). The tool and the library are one crate, so these are also built when the library is used natively, though not for WebAssembly | Not cryptographic |
+| `ctrlc`, `rpassword`, `unicode-normalization`, `zxcvbn`; `nix` on Linux | Used only by the command-line tool: clean-up on interrupt, password prompt, password normalisation, the strength estimate for new passwords, and unnamed output files (`O_TMPFILE`, `linkat`). The tool and the library are one crate, so these are also built when the library is used natively, though not for WebAssembly. `zxcvbn` is the exception: with `rust/src/policy.rs` it is also built into the website's password check (`wasm/policy`) | Not cryptographic |
 
 The full, pinned dependency sets are in `rust/Cargo.lock`, `wasm/Cargo.lock`,
 `rust/fuzz/Cargo.lock` (fuzzing only) and `rust/ct/Cargo.lock` (the constant-time
@@ -47,7 +48,7 @@ versions. A security fix released without any advisory, as has happened for `ml-
 |---|---|---|
 | `cryptography` (51.0.1 or later) | ML-KEM-1024, ML-DSA-87, P-384 ECDH and ECDSA, AES-256-GCM and Argon2id, through OpenSSL | 51.0.1 bundles OpenSSL 4.1.1. `requirements.txt` sets the floor; CI installs the exact versions in `requirements.lock`, checking their hashes |
 | `numpy` | Matrix arithmetic in `frodokem.py`, this project's own FrodoKEM-1344-SHAKE | The one primitive QLE implements itself, for the reference only, because no Python library offered it. Checked against the FrodoKEM team's known-answer tests (`verify_frodokem_kat.py`) |
-| Python standard library `hashlib`, `hmac` | SHA-384, SHAKE, HMAC, PBKDF2 (OpenSSL underneath) | |
+| Python standard library `hashlib`, `hmac` | SHA-384, SHAKE, HMAC, PBKDF2 (OpenSSL underneath) | HKDF-SHA-384 is built from `hmac` in `qle.py`, following RFC 5869 |
 
 The Python reference is written for readability. Python cannot guarantee constant-time
 behaviour or wipe secrets from memory, so it is a specification aid, not a product.

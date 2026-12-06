@@ -368,6 +368,67 @@ def new_passwords(d):
     return "5 weak passwords refused with advice; 6- and 12-word passphrases accepted"
 
 
+def on_terminal(args, typed, timeout=120):
+    """Run qle with a new terminal as its controlling terminal, typing each
+    string in `typed` after the next prompt. Returns the exit code and
+    everything the terminal showed."""
+    import pty
+    import select
+    pid, fd = pty.fork()
+    if pid == 0:  # the child: /dev/tty is now the new terminal
+        try:
+            os.execv(BIN, [BIN, *map(str, args)])
+        finally:
+            os._exit(127)
+    shown, deadline = b"", time.time() + timeout
+
+    def read_some():
+        nonlocal shown
+        if not select.select([fd], [], [], max(0.0, deadline - time.time()))[0]:
+            raise TimeoutError(f"qle stopped responding; the terminal showed {shown!r}")
+        try:
+            chunk = os.read(fd, 4096)
+        except OSError:  # EIO: qle has exited and closed the terminal
+            chunk = b""
+        shown += chunk
+        return chunk
+
+    try:
+        for text in typed:
+            start = len(shown)
+            while not shown[start:].rstrip().endswith(b":"):
+                if not read_some():
+                    raise AssertionError(f"qle exited before asking; the terminal showed {shown!r}")
+            os.write(fd, text.encode() + b"\n")
+        while read_some():
+            pass
+    finally:
+        os.close(fd)
+        status = os.waitpid(pid, 0)[1]
+    return os.waitstatus_to_exitcode(status), shown.decode(errors="replace")
+
+
+@scenario
+def typed_passwords(d):
+    """Typed passwords: never shown, asked twice when new, and a mistyped or weak one refused"""
+    (d / "in").write_bytes(b"typed")
+    encrypt = ["encrypt", "--password", *CHEAP, d / "in"]
+    code, shown = on_terminal([*encrypt, d / "mistyped.qle"], [STRONG_PASSWORD, STRONG_PASSWORD + "x"])
+    assert code != 0 and "passwords do not match" in shown, shown
+    code, shown = on_terminal([*encrypt, d / "weak.qle"], ["password1234", "password1234"])
+    assert code != 0 and "qle passphrase" in shown, shown
+    assert not (d / "mistyped.qle").exists() and not (d / "weak.qle").exists()
+    code, shown = on_terminal([*encrypt, d / "f.qle"], [STRONG_PASSWORD, STRONG_PASSWORD])
+    assert code == 0 and "Password: " in shown and "Repeat password: " in shown, shown
+    assert STRONG_PASSWORD not in shown, "the password was shown on the terminal"
+    code, shown = on_terminal(["decrypt", "--password", d / "f.qle", d / "out"], [STRONG_PASSWORD])
+    assert code == 0 and "Repeat" not in shown and STRONG_PASSWORD not in shown, shown
+    assert (d / "out").read_bytes() == b"typed"
+    code, shown = on_terminal(["decrypt", "--password", d / "f.qle", d / "out2"], [STRONG_PASSWORD + "x"])
+    assert code != 0 and "decryption failed" in shown and not (d / "out2").exists(), shown
+    return "nothing typed is echoed; a mismatch and a weak password are refused; a wrong one fails to decrypt"
+
+
 @scenario
 def many_at_once(d):
     """Many at once: 16 encryptions and decryptions running in parallel"""

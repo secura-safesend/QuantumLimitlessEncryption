@@ -80,12 +80,13 @@ python3 reference/python/interop_test.py rust/target/release/qle
 python3 tests/e2e.py rust/target/release/qle
 ```
 
-These end with `interop: 129 checks passed` and `e2e: 16/16 scenarios passed`. All
+These end with `interop: 129 checks passed` and `e2e: 17/17 scenarios passed`. All
 of the commands in this section run in CI on every push and every week
-(`.github/workflows/verify.yml`), on x86-64 Linux, aarch64 Linux and aarch64 macOS,
-together with a linter, the checks of sections 6 and 8, the tests of the website's
-server function, and a rebuild of the website's WebAssembly file that must match the
-committed one (section 5).
+(`.github/workflows/verify.yml`): the Rust tests, the interoperability check and the
+end-to-end scenarios on x86-64 Linux, aarch64 Linux and aarch64 macOS, and the Python
+checks on x86-64 Linux. CI also runs a linter, the checks of sections 6 and 8, the
+tests of the website's server function, and a rebuild of the website's WebAssembly
+file that must match the committed one (section 5).
 
 ## 2. Check the design against the specification
 

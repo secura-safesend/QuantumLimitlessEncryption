@@ -235,9 +235,10 @@ jobs:
       - run: cargo install cargo-fuzz --locked --version 0.13.2
       - name: Seed the decrypt target with the test vectors (all but the two over 300 KB)
         if: matrix.target == 'decrypt'
+        # Each copy is named after its path: the two versions' vectors share names.
         run: |
           mkdir -p rust/fuzz/corpus/decrypt
-          find vectors -name '*.qle' -size -300k -exec cp {} rust/fuzz/corpus/decrypt/ \;
+          find vectors -name '*.qle' -size -300k | while read -r f; do cp "$f" "rust/fuzz/corpus/decrypt/$(echo "$f" | tr / _)"; done
       - name: Fuzz
         env:
           TARGET: ${{ matrix.target }}

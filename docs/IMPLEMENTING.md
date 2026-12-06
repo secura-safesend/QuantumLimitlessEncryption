@@ -41,7 +41,7 @@ approved by NIST.
 ## Steps
 
 Test vectors are in `vectors/v2/manifest.json` (version 2) and `vectors/manifest.json`
-(version 1); section 13 of each specification describes their fields.
+(version 1); section 13 of `SPEC.md` and section 11 of `SPEC-V1.md` describe their fields.
 
 1. **Keys** — [SPEC section 3](SPEC.md#3-keys). Derive the key pairs from the 32-byte
    seed. Check: your public keys match `keys`, your signing public keys match

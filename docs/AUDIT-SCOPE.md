@@ -91,18 +91,19 @@ can guess passwords offline at high speed.
 | Component | Paths | Lines | What matters most |
 |---|---|---|---|
 | Specification | `docs/SPEC.md`, `docs/SPEC-V1.md`, [`docs/COMBINER.md`](COMBINER.md) | prose | Whether two careful readers could implement it differently; the key schedule (section 5), the decryption rules (8) and the signature binding (9) |
-| Rust library | `rust/src/lib.rs`, `keys.rs`, `wrap.rs`, `payload.rs`, `sign.rs`, `util.rs`, `ct.rs` | 1,727 | The combiner and key wrap (`wrap.rs`); the order of checks in decryption and its single error (`lib.rs`); chunk nonces, batch verification and the held-back signature block (`payload.rs`); the composite signature (`sign.rs`); key derivation and parsing (`keys.rs`, `util.rs`); which secret-derived values are declared public (`ct.rs`) |
+| Rust library | `rust/src/lib.rs`, `keys.rs`, `wrap.rs`, `payload.rs`, `sign.rs`, `util.rs`, `ct.rs` | 1,744 | The combiner and key wrap (`wrap.rs`); the order of checks in decryption and its single error (`lib.rs`); chunk nonces, batch verification and the held-back signature block (`payload.rs`); the composite signature (`sign.rs`); key derivation and parsing (`keys.rs`, `util.rs`); which secret-derived values are declared public (`ct.rs`) |
 | `qle` command-line tool | `rust/src/main.rs`, `rust/src/policy.rs` | 1,133 | Output files, temporary files, permissions and signals; `qle reencrypt`; password input, normalisation and retry; the floor for new passwords and the passphrase generator (`policy.rs`, also compiled for the website) |
-| WebAssembly bindings | `wasm/src/lib.rs`, `wasm/policy/src/lib.rs`; `wasm/build.sh` | 119 | What the browser can call, with which fixed parameters; whether the committed build is reproducible |
+| WebAssembly bindings | `wasm/src/lib.rs`, `wasm/policy/src/lib.rs`; `wasm/build.sh` | 127 | What the browser can call, with which fixed parameters; whether the committed build is reproducible |
 | Website | `site/app.js`, `site/worker.js`, `site/index.html`, `netlify.toml` | 403 | Where the secret key and the password go in the page and the worker; how signature results are shown; the Content Security Policy |
-| Python reference | `reference/python/qle.py`, `reference/python/frodokem.py` | 1,081 | Agreement with the specification; `frodokem.py`, the one primitive this project implements itself, for the reference only |
+| Python reference | `reference/python/qle.py`, `reference/python/frodokem.py` | 1,082 | Agreement with the specification; `frodokem.py`, the one primitive this project implements itself, for the reference only |
 | Test vectors and their generators | `vectors/` (version 1: a manifest and 69 files), `vectors/v2/` (a manifest and 97 files); `reference/python/gen_*.py` | 1,477 | Whether each file that must be rejected fails for the reason its `note` gives, and which cases are missing |
 | Website server function | `netlify/functions/challenge.mjs`, `netlify/lib/challenge-core.mjs` | 154 | Lowest priority: the public record of solved challenge levels, which only the published production deploy may write |
 | Pinned third-party code | `rust/Cargo.lock`, `wasm/Cargo.lock`, `rust/fuzz/Cargo.lock`, `rust/ct/Cargo.lock`, `reference/python/requirements.lock`, `package-lock.json` | — | Section 2.3 |
 | Assurance code | `rust/tests/`, `rust/fuzz/`, `rust/ct/`, the Python check scripts, `tests/`, `.github/workflows/verify.yml` | not counted | Whether each check tests what the documents say it does (section 4) |
 
 **How the lines were counted.** Physical lines from `wc -l` on 6 December 2026, in Rust,
-Python and JavaScript only, so comments and blank lines are included; the Rust sources
+Python and JavaScript only (so `wasm/build.sh`, `site/index.html` and `netlify.toml`,
+though listed, are not counted), and comments and blank lines are included; the Rust sources
 are heavily commented. Four Rust files end in an inline test module (`main.rs`,
 `payload.rs`, `policy.rs`, `util.rs`); they were counted up to the `#[cfg(test)]` line,
 which leaves out 291 lines of tests:
@@ -111,17 +112,17 @@ which leaves out 291 lines of tests:
 for f in rust/src/*.rs; do printf '%6d %s\n' "$(sed '/^#\[cfg(test)\]/,$d' "$f" | wc -l)" "$f"; done
 ```
 
-Per file: `lib.rs` 542, `keys.rs` 324, `wrap.rs` 164, `payload.rs` 277, `sign.rs` 114,
-`util.rs` 263, `ct.rs` 43, `main.rs` 1,042 and `policy.rs` 91. Not counted: the generated
-JavaScript in `site/pkg` (820 lines) and the two WebAssembly binaries beside it; the
+Per file: `lib.rs` 544, `keys.rs` 323, `wrap.rs` 164, `payload.rs` 277, `sign.rs` 114,
+`util.rs` 278, `ct.rs` 44, `main.rs` 1,042 and `policy.rs` 91. Not counted: the generated
+JavaScript in `site/pkg` (838 lines) and the two WebAssembly binaries beside it; the
 tests in `rust/tests` (1,048 lines); the fuzz targets (244); the constant-time harness
-(335); the Python check scripts `verify_vectors.py`, `verify_nist.py`,
+(379); the Python check scripts `verify_vectors.py`, `verify_nist.py`,
 `verify_frodokem_kat.py` and `interop_test.py` (574); `tests/e2e.py` and
-`tests/challenge_function_test.mjs` (625); `rust/examples/bench.rs` (72);
+`tests/challenge_function_test.mjs` (693); `rust/examples/bench.rs` (72);
 `challenge/make_challenge.py` (132); and shell scripts. The specification is prose:
-`SPEC.md` has 503 lines and `SPEC-V1.md` 378.
+`SPEC.md` has 513 lines and `SPEC-V1.md` 378.
 
-In total: 2,979 lines of Rust in the library, the tool and the bindings, and 6,094 lines
+In total: 3,004 lines of Rust in the library, the tool and the bindings, and 6,120 lines
 with the website, the server function, the Python reference and the vector generators.
 
 ### 2.2 Areas of concern, ranked
@@ -433,7 +434,7 @@ locked 51.0.1); the others were not. Section 7.3 has the commands, and
 | Project Wycheproof (`vectors/wycheproof/`) | 2,272 cases in 11 files | `rust/tests/wycheproof.rs`, Rust only; AES-GCM against both backends |
 | Interoperability of the `qle` tool and the Python reference | 129 checks: both versions, both modes, pre-shared keys, signatures, re-encryption, refusals | `reference/python/interop_test.py` |
 | Robustness | 10 tests: every single-bit flip, truncation and extension rejected; password-file tampering; hostile password parameters refused quickly; 3,000 pseudo-random inputs; batch boundaries; all-or-nothing against streaming; signed-file tampering; the maximum recipient count | `rust/tests/robustness.rs` |
-| End-to-end runs of the `qle` tool | 16 scenarios | `tests/e2e.py` |
+| End-to-end runs of the `qle` tool | 17 scenarios | `tests/e2e.py` |
 
 The Wycheproof extracts come from upstream commit
 `c0cfeee0654850a5f407628a00381e6e685227cd`. Only the test groups for QLE's parameters are
@@ -796,15 +797,15 @@ cargo install cargo-fuzz --locked --version 0.13.2
 ```
 
 ```bash
-mkdir -p rust/fuzz/corpus/decrypt && find vectors -name '*.qle' -size -300k -exec cp {} rust/fuzz/corpus/decrypt/ \;
+mkdir -p rust/fuzz/corpus/decrypt && find vectors -name '*.qle' -size -300k | while read -r f; do cp "$f" "rust/fuzz/corpus/decrypt/$(echo "$f" | tr / _)"; done
 ```
 
 ```bash
 cd rust && cargo +nightly fuzz run decrypt -- -max_total_time=1800 -fork=4 -len_control=0 -max_len=300000
 ```
 
-The dependency checks. Give `cargo deny` its options in this order: the comment at the
-top of `deny.toml` puts `--config` after `check`, which cargo-deny 0.22.3 rejects.
+The dependency checks. Give `cargo deny` its options in this order: cargo-deny 0.22.3
+rejects `--config` after `check`.
 
 ```bash
 for lock in rust/Cargo.lock wasm/Cargo.lock rust/fuzz/Cargo.lock rust/ct/Cargo.lock; do cargo audit --file "$lock"; done
