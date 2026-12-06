@@ -91,7 +91,15 @@ and has not been reviewed independently.
     `renameat2(RENAME_NOREPLACE)` on Linux, and elsewhere by first claiming the name
     with an empty file, which an interrupt now removes;
   - in `qle reencrypt`, reports the encrypting side's error instead of a broken pipe,
-    and says in every case what became of the input's signature.
+    and says in every case what became of the input's signature;
+  - where output goes through a named temporary file (every system but Linux, and
+    Linux file systems without `O_TMPFILE`), no longer leaves that file behind when an
+    interrupt arrives just as it is created. The interrupt handler runs on its own
+    thread while the program runs on, and could look for the file before it existed;
+    it now holds the lock under which the file is created and recorded until the
+    process ends. Found from an intermittent failure of the end-to-end tests on macOS.
+    With the race widened by fault injection (`tests/interrupt_race`), 200 interrupted
+    runs left 17 and 47 files behind before the fix, and none after.
 - The password floor also refuses control characters, a tab among them; U+FFFD, the
   mark of a password the terminal could not encode; and passwords of fewer than 20
   characters that are mostly outside ASCII, since zxcvbn's word lists are English
@@ -154,6 +162,20 @@ and has not been reviewed independently.
 - Mutation testing (`cargo-mutants` 27.1.0) of the signature and key-wrap code: of 95
   mutants, 64 were caught by the tests, 30 did not compile, and one survived, a
   length check in signature verification, now caught by a new unit test.
+- The constant-time harness has 25 checks. The new one, `decrypt-listed-twice`, opens a
+  file that lists its reader twice: the comparison of the file keys a reader's stanzas
+  give runs only when more than one stanza opens, so no other check reached it. As a
+  control, that comparison was replaced once by one that stops at the first differing
+  byte, and the check reported it.
+- The tools independent reviewers use were run, and are recorded with their versions,
+  results and commands in [`docs/SECURITY-TOOLS.md`](docs/SECURITY-TOOLS.md):
+  coverage (93.7% of lines, counting the end-to-end and interop runs), mutation testing,
+  Miri, cargo-audit, cargo-deny, osv-scanner, pip-audit, npm audit, actionlint, zizmor,
+  semgrep, gitleaks, bandit, ruff, ShellCheck, and Clippy with nine extra lints. No
+  dependency has a known vulnerability, and nothing secret is in the history. As a result,
+  `tests/e2e.py` and `challenge/make_challenge.py` refuse to run under `python -O`, which
+  strips out the `assert` statements most of their checks rely on. Left for the
+  repository's owner: pinning four GitHub Actions to commit SHAs.
 - New documents: the combiner's security argument
   ([`docs/COMBINER.md`](docs/COMBINER.md)), the migration plan
   ([`docs/MIGRATION.md`](docs/MIGRATION.md)), an advisory written in advance for the

@@ -90,7 +90,9 @@ cargo test --release --locked --no-default-features --manifest-path rust/Cargo.t
 
 The last command uses pure-Rust code for everything, so it shares no cryptographic code
 with the Python side. More in [`docs/VERIFY.md`](docs/VERIFY.md), including the
-constant-time checks of the compiled code, fuzzing, and what cannot be verified yet.
+constant-time checks of the compiled code, fuzzing, and what cannot be verified yet;
+[`docs/SECURITY-TOOLS.md`](docs/SECURITY-TOOLS.md) records the tools independent
+reviewers use, what each found when run on QLE, and what is left to run.
 
 ## Try it
 
@@ -164,6 +166,7 @@ dependency.
 | [`docs/THREAT-REVIEW-2026-12.md`](docs/THREAT-REVIEW-2026-12.md) | How QLE stands against the encryption news of 2025 and 2026, including the December 2026 disclosures, and what to do next |
 | [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) | The cryptographic libraries each implementation relies on |
 | [`docs/AUDIT-SCOPE.md`](docs/AUDIT-SCOPE.md) | The scope and briefing for an external audit |
+| [`docs/SECURITY-TOOLS.md`](docs/SECURITY-TOOLS.md) | The tools independent reviewers use, which were run on QLE, what they found, and how to repeat them |
 | [`docs/ADVISORY-P384.md`](docs/ADVISORY-P384.md) | An advisory written in advance, for the case where P-384 is broken |
 | [`rust/ct/README.md`](rust/ct/README.md), [`rust/fuzz/README.md`](rust/fuzz/README.md) | The constant-time checks and the fuzz targets |
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed, and the stability policy |

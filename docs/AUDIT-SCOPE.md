@@ -92,7 +92,7 @@ can guess passwords offline at high speed.
 |---|---|---|---|
 | Specification | `docs/SPEC.md`, `docs/SPEC-V1.md`, [`docs/COMBINER.md`](COMBINER.md) | prose | Whether two careful readers could implement it differently; the key schedule (section 5), the decryption rules (8) and the signature binding (9) |
 | Rust library | `rust/src/lib.rs`, `keys.rs`, `wrap.rs`, `payload.rs`, `sign.rs`, `util.rs`, `ct.rs` | 1,763 | The combiner and key wrap (`wrap.rs`); the order of checks in decryption and its single error (`lib.rs`); chunk nonces, batch verification and the held-back signature block (`payload.rs`); the composite signature (`sign.rs`); key derivation and parsing (`keys.rs`, `util.rs`); which secret-derived values are declared public (`ct.rs`) |
-| `qle` command-line tool | `rust/src/main.rs`, `rust/src/policy.rs` | 1,346 | Output files, temporary files, permissions and signals; `qle reencrypt`; password input, normalisation and retry; the floor for new passwords and the passphrase generator (`policy.rs`, also compiled for the website) |
+| `qle` command-line tool | `rust/src/main.rs`, `rust/src/policy.rs` | 1,357 | Output files, temporary files, permissions and signals; `qle reencrypt`; password input, normalisation and retry; the floor for new passwords and the passphrase generator (`policy.rs`, also compiled for the website) |
 | WebAssembly bindings | `wasm/src/lib.rs`, `wasm/policy/src/lib.rs`; `wasm/build.sh` | 127 | What the browser can call, with which fixed parameters; whether the committed build is reproducible |
 | Website | `site/app.js`, `site/worker.js`, `site/index.html`, `netlify.toml` | 423 | Where the secret key and the password go in the page and the worker; how signature results are shown; the Content Security Policy |
 | Python reference | `reference/python/qle.py`, `reference/python/frodokem.py` | 1,091 | Agreement with the specification; `frodokem.py`, the one primitive this project implements itself, for the reference only |
@@ -113,16 +113,17 @@ for f in rust/src/*.rs; do printf '%6d %s\n' "$(sed '/^#\[cfg(test)\]/,$d' "$f" 
 ```
 
 Per file: `lib.rs` 551, `keys.rs` 323, `wrap.rs` 171, `payload.rs` 277, `sign.rs` 115,
-`util.rs` 278, `ct.rs` 48, `main.rs` 1,219 and `policy.rs` 127. Not counted: the generated
+`util.rs` 278, `ct.rs` 48, `main.rs` 1,230 and `policy.rs` 127. Not counted: the generated
 JavaScript in `site/pkg` (838 lines) and the two WebAssembly binaries beside it; the
 tests in `rust/tests` (1,060 lines); the fuzz targets (244); the constant-time harness
-(379); the Python check scripts `verify_vectors.py`, `verify_nist.py`,
+(390); the Python check scripts `verify_vectors.py`, `verify_nist.py`,
 `verify_frodokem_kat.py` and `interop_test.py` (642); `tests/e2e.py` and
-`tests/challenge_function_test.mjs` (815); `rust/examples/bench.rs` (72);
-`challenge/make_challenge.py` (132); and shell scripts. The specification is prose:
+`tests/challenge_function_test.mjs` (818); the interrupt stress test in `tests/interrupt_race`
+(153, with its C shim); `rust/examples/bench.rs` (72);
+`challenge/make_challenge.py` (134); and shell scripts. The specification is prose:
 `SPEC.md` has 517 lines and `SPEC-V1.md` 384.
 
-In total: 3,004 lines of Rust in the library, the tool and the bindings, and 6,120 lines
+In total: 3,247 lines of Rust in the library, the tool and the bindings, and 6,999 lines
 with the website, the server function, the Python reference and the vector generators.
 
 ### 2.2 Areas of concern, ranked
@@ -422,10 +423,12 @@ function depends on `@netlify/blobs` 11.1.12 (`package-lock.json`).
 
 Everything below runs from the repository: reuse it, extend it, or show where it falls
 short. The counts were taken on 6 December 2026 from the vector manifests, the Wycheproof
-files and the test sources. Of the suites, only `verify_nist.py` was run for this
-document (85 of 85 passed, with `cryptography` 50.0.1 installed locally rather than the
-locked 51.0.1); the others were not. Section 7.3 has the commands, and
-[`VERIFY.md`](VERIFY.md) describes the same checks for a general reader.
+files and the test sources. Every suite below was run that day and passed, with the locked
+Python packages; [`SECURITY-TOOLS.md`](SECURITY-TOOLS.md) records those runs and those of
+the tools independent reviewers use (coverage, mutation testing, Miri, dependency, CI and
+static analysis), with versions, results and what was done about each finding. Section
+7.3 has the commands, and [`VERIFY.md`](VERIFY.md) describes the same checks for a general
+reader.
 
 ### 4.1 Test vectors and tests
 
@@ -450,8 +453,9 @@ Cases per file: `aes_gcm` 66, `ecdh_secp384r1_ecpoint` 790,
 
 ### 4.2 Constant-time checks
 
-`rust/ct` runs 24 checks under Valgrind's Memcheck, in the manner of Adam Langley's
-ctgrind: key generation; opening files of both versions, signed or not, and files with a
+`rust/ct` runs 25 checks under Valgrind's Memcheck, in the manner of Adam Langley's
+ctgrind: key generation; opening files of both versions, signed or not, a file that
+lists its reader twice (whose two file keys are compared), and files with a
 pre-shared key or a password of either version; signing in both versions; encryption
 under a pre-shared key and under a password of either version; decoding a secret key's
 text form; and each primitive alone. Every random byte the library draws is marked
@@ -920,6 +924,8 @@ cargo-mutants, which shows which changes to `rust/src` no test notices; Miri (ni
 Rust) on the pure-Rust tests, for the `unsafe` code in dependencies, since QLE's own
 crates forbid it; statistical timing tests in the style of dudect; and binary-level
 constant-time analysis such as BINSEC, which the December review names.
+[`SECURITY-TOOLS.md`](SECURITY-TOOLS.md) records which of these have been run so far, on
+which code, and what remains.
 
 **Ground rules**
 

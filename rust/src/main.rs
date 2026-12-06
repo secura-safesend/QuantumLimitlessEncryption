@@ -6,7 +6,7 @@ use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 use qle::{Error, Format, Lock, Opened, PasswordKdf, PublicKey, SecretKey, SigningPublicKey, Unlock};
 use zeroize::Zeroizing;
@@ -629,6 +629,18 @@ fn remember(slot: &Mutex<Option<PathBuf>>, path: Option<PathBuf>) {
     }
 }
 
+/// Create the new private file `path` and record it in `slot`, as one step
+/// under the slot's lock. An interrupt is handled on another thread while this
+/// one runs on, and the handler holds the lock from the moment it looks until
+/// the process ends, so the file either is created and recorded before the
+/// handler looks, and is removed, or is never created.
+fn create_remembered(slot: &Mutex<Option<PathBuf>>, path: &Path) -> io::Result<File> {
+    let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+    let file = private_new_file().open(path)?;
+    *slot = Some(path.to_path_buf());
+    Ok(file)
+}
+
 /// The terminal's settings from before a password prompt, put back if the run
 /// is interrupted while the prompt has echo turned off.
 #[cfg(unix)]
@@ -651,14 +663,15 @@ fn forget_terminal() {
 }
 
 /// Stop after an interrupt: remove the unfinished output, put the terminal back
-/// as it was, and exit with `code`.
+/// as it was, and exit with `code`. Runs on its own thread while the others run
+/// on, so both slots stay locked until the process ends: no other thread can
+/// then create a temporary file or claim a name once they have been looked at
+/// (see `create_remembered`).
 fn clean_up_and_exit(code: i32) -> ! {
-    for slot in [&TEMP_FILE, &CLAIMED_NAME] {
-        if let Ok(slot) = slot.lock() {
-            if let Some(path) = slot.as_ref() {
-                let _ = fs::remove_file(path);
-            }
-        }
+    let temp_file = TEMP_FILE.lock().unwrap_or_else(PoisonError::into_inner);
+    let claimed_name = CLAIMED_NAME.lock().unwrap_or_else(PoisonError::into_inner);
+    for path in [temp_file.as_ref(), claimed_name.as_ref()].into_iter().flatten() {
+        let _ = fs::remove_file(path);
     }
     #[cfg(unix)]
     if let Ok(slot) = PROMPT_TERMINAL.lock() {
@@ -732,8 +745,7 @@ fn place(link: impl Fn(&Path, &Path) -> io::Result<()>, tmp: &Path, target: &Pat
             // Otherwise claim the name with a new empty file, which fails if
             // anything is already there, then move the finished file onto it.
             // Until it is moved, an interrupt removes the claimed name too.
-            private_new_file().open(target)?;
-            remember(&CLAIMED_NAME, Some(target.to_path_buf()));
+            create_remembered(&CLAIMED_NAME, target)?;
             let moved = fs::rename(tmp, target).inspect_err(|_| {
                 let _ = fs::remove_file(target);
             });
@@ -840,8 +852,7 @@ fn with_named_output(target: &Path, work: impl FnOnce(&mut BufWriter<File>) -> R
     getrandom::fill(&mut suffix).map_err(|_| Error::Random)?;
     let name: String = suffix.iter().map(|b| format!("{b:02x}")).collect();
     let tmp = target.with_file_name(format!(".qle-tmp-{name}"));
-    let file = private_new_file().open(&tmp).map_err(|e| in_context(target, e))?;
-    remember(&TEMP_FILE, Some(tmp.clone()));
+    let file = create_remembered(&TEMP_FILE, &tmp).map_err(|e| in_context(target, e))?;
     let guard = TempFile(tmp);
     let mut writer = BufWriter::new(file);
     work(&mut writer)?;

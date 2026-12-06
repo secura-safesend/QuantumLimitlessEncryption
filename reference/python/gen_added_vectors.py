@@ -252,7 +252,7 @@ body = text[len(qle.PUB_PREFIX):]
 assert "-" in body and "_" in body
 added = [
     {"note": "public key surrounded by space, tab, CR and LF", "text": " \t" + text + "\r\n", "valid": True},
-    {"note": "public key followed by a no-break space (U+00A0)", "text": text + " ", "valid": False},
+    {"note": "public key followed by a no-break space (U+00A0)", "text": text + "\u00a0", "valid": False},
     {"note": "public key preceded by a file separator (U+001C)", "text": "\u001c" + text, "valid": False},
     {"note": "public key followed by a vertical tab (U+000B)", "text": text + "\u000b", "valid": False},
     # Corrected forms of two texts gen_vectors.py first wrote: the first changed the

@@ -143,6 +143,17 @@ fn run(check: &str) -> bool {
             let signer = SecretKey::from_seed(&[9; 32]);
             open_with_secret_seed(&file(Format::V1, &SecretKey::from_seed(&SEED), None, Some(&signer)), SEED, None)
         }
+        // The reader listed twice: both stanzas open, and the two file keys they
+        // give are compared before the header MAC (section 8, step 3). The
+        // comparison is the same code in both versions.
+        "decrypt-listed-twice" => {
+            let key = SecretKey::from_seed(&SEED);
+            let recipients = [key.public_key_for(Format::V2), key.public_key_for(Format::V2)];
+            let mut data = Vec::new();
+            qle::encrypt(&mut &[0x5au8; 1000][..], &mut data, &Lock::Recipients(&recipients), None).unwrap();
+            public(&data[..]);
+            open_with_secret_seed(&data, SEED, None);
+        }
         // Version 1 password files: PBKDF2 over a secret password.
         "password-v1" => {
             let password = b"v8#Lq2!xRt9@pWz-ct-check".to_vec();
@@ -342,7 +353,7 @@ fn argon2_check(algorithm: argon2::Algorithm) {
 
 /// Every check but `canary`, which must fail.
 const CHECKS: &[&str] = &[
-    "keygen", "decrypt-v1", "decrypt-v2", "decrypt-signed-v1", "decrypt-signed-v2", "psk", "password-v1", "password-v2", "sign-v1",
+    "keygen", "decrypt-v1", "decrypt-v2", "decrypt-signed-v1", "decrypt-signed-v2", "decrypt-listed-twice", "psk", "password-v1", "password-v2", "sign-v1",
     "sign-v2", "encrypt-v2", "encrypt-password-v1", "encrypt-password-v2", "key-text",
     "ecdh", "ml-kem-decaps", "frodo-decaps", "aes-gcm", "hmac-hkdf", "ecdsa-sign", "ml-dsa-sign", "pbkdf2", "argon2id",
     "argon2i",

@@ -17,6 +17,9 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
+if not __debug__:  # python -O removes assert statements, and most checks below are asserts
+    sys.exit("e2e.py: run it without -O (or PYTHONOPTIMIZE): its checks use assert, which -O removes")
+
 BIN = os.path.abspath(sys.argv[1])
 BIG_MIB = int(os.environ.get("QLE_E2E_BIG_MIB", "256"))
 # Sizes in a version 2 file (docs/SPEC.md): the fixed header, one recipient's

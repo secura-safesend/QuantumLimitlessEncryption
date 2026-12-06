@@ -25,6 +25,8 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "reference" / "python"))
 import qle  # noqa: E402
 
+if not __debug__:  # the checks of the files written below are asserts, which python -O removes
+    sys.exit("make_challenge.py: run it without -O (or PYTHONOPTIMIZE)")
 if len(sys.argv) != 3:
     sys.exit(__doc__)
 out = pathlib.Path(sys.argv[1])

@@ -213,7 +213,7 @@ for lock in rust/Cargo.lock wasm/Cargo.lock rust/fuzz/Cargo.lock rust/ct/Cargo.l
 ```
 
 ```bash
-for dir in rust wasm rust/fuzz rust/ct; do cargo deny --manifest-path "$dir/Cargo.toml" --config deny.toml check; done
+for dir in rust wasm rust/fuzz rust/ct; do cargo deny --manifest-path "$dir/Cargo.toml" --workspace --config deny.toml check; done
 ```
 
 `cargo audit` checks every Rust lock file against the RustSec database. `cargo deny`
@@ -222,6 +222,13 @@ and any source other than crates.io. CI runs both on every push and every week, 
 also runs `osv-scanner` over the Rust, Python and npm lock files together, which adds
 the advisories published only in GitHub's database, and `npm audit` for the website's
 server function. [`DEPENDENCIES.md`](DEPENDENCIES.md) says what each dependency is for.
+
+## 9. Run the tools independent reviewers use
+
+[`SECURITY-TOOLS.md`](SECURITY-TOOLS.md) lists the tools reviewers of encryption
+software use, from coverage and mutation testing to semgrep, zizmor and gitleaks; says
+which were run on 6 December 2026, with versions, results and what was done about each
+finding; recommends the ones not run yet; and gives the commands to repeat each run.
 
 ## What is not verifiable yet
 

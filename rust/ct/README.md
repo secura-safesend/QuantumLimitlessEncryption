@@ -77,6 +77,7 @@ cd rust/ct && RUSTFLAGS='--cfg getrandom_backend="custom"' cargo build --release
 | `keygen` | the 32-byte seed | every key derivation: HKDF, the P-384 scalar, ML-KEM, FrodoKEM, ML-DSA and ECDSA keys |
 | `decrypt-v1`, `decrypt-v2` | the recipient's seed | ECDH, ML-KEM (and FrodoKEM) decapsulation, the combiner, the file-key unwrap, the header MAC, every chunk |
 | `decrypt-signed-v1`, `decrypt-signed-v2` | the recipient's seed | the same, then the signature block's decryption and verification |
+| `decrypt-listed-twice` | the recipient's seed | a version 2 file that lists its reader twice: both stanzas open, and the two file keys are compared before the header MAC (the same code in both versions). As a control, a comparison that stops at the first differing byte was put in its place once: it was reported |
 | `psk` | a pre-shared key | decryption of a file that uses one |
 | `password-v1`, `password-v2` | a password | PBKDF2 or Argon2id, then decryption |
 | `sign-v1`, `sign-v2` | the signer's seed and the plaintext | ML-DSA-87 (and in version 2 ECDSA) signing, the library's check of the new signature |
