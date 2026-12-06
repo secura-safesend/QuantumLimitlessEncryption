@@ -80,7 +80,7 @@ python3 reference/python/interop_test.py rust/target/release/qle
 python3 tests/e2e.py rust/target/release/qle
 ```
 
-These end with `interop: 129 checks passed` and `e2e: 17/17 scenarios passed`. All
+These end with `interop: 129 checks passed` and `e2e: 18/18 scenarios passed`. All
 of the commands in this section run in CI on every push and every week
 (`.github/workflows/verify.yml`): the Rust tests, the interoperability check and the
 end-to-end scenarios on x86-64 Linux, aarch64 Linux and aarch64 macOS, and the Python

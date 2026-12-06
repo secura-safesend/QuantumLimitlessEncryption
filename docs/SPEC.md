@@ -342,11 +342,14 @@ All recipients of one file MUST have version 2 public keys.
    opened with a password, or a password-mode file opened with a secret key, fails.
 2. Recipient mode: check `count`, then, for each stanza, validate `eph_public`, compute
    `wrap_key`, and try to unwrap. A stanza that is invalid or does not unwrap MUST be
-   skipped, not treated as fatal: it may belong to another recipient. The file fails
-   only if no stanza yields a file key that passes step 3. Password mode: check
-   `memory_mib` and `passes`, compute `wrap_key`, try to unwrap.
-3. For each unwrapped candidate, compute `header_mac` and compare it with the stored
-   value in constant time. No candidate matches: fail.
+   skipped, not treated as fatal: it may belong to another recipient. Password mode:
+   check `memory_mib` and `passes`, compute `wrap_key`, try to unwrap.
+3. No unwrapped file key: fail. A writer wraps the same file key in every stanza, so
+   if two of the unwrapped keys differ, compared in constant time, fail, before any
+   header MAC is computed. (Computing one for each key would let a file of 1024
+   stanzas, each wrapping a different key, cost 1024 MACs over its 24 MB header.)
+   Otherwise compute `header_mac` from the file key and compare it with the stored
+   value in constant time. No match: fail.
 4. Decrypt the payload under `payload_key`. In a signed file the payload is everything
    between the header MAC and the last 7428 bytes.
 5. If the file is signed, verify the signature block (section 9). This step is not
@@ -467,7 +470,8 @@ Limits a user needs to know:
   plus 16 bytes per 64 KiB chunk, plus 7428 bytes if signed.
 - Cost: every stanza takes one FrodoKEM decapsulation (a few milliseconds) to try, so a
   file with the maximum 1024 recipients takes seconds of work to open. Readers SHOULD
-  process stanzas in parallel.
+  process stanzas in parallel. The header MAC is computed at most once (section 8,
+  step 3), so no file, however crafted, costs much more than that.
 
 ## 11. Labels
 

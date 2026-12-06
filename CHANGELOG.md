@@ -34,8 +34,15 @@ and has not been reviewed independently.
   composite, and both must verify (R-47). Writers verify each new signature before
   writing it (R-48).
 - One secret key serves both versions; `qle pub` and `qle sigpub` take `--format 1|2`.
-- Version 1 ([`docs/SPEC-V1.md`](docs/SPEC-V1.md)) is unchanged. It is still written
-  with `--format 1`, for deployments that must use only NIST-approved algorithms.
+- Version 1 ([`docs/SPEC-V1.md`](docs/SPEC-V1.md)) is unchanged for writers; its readers
+  gain the rule below. It is still written with `--format 1`, for deployments that
+  must use only NIST-approved algorithms.
+- Readers of both versions refuse a file whose stanzas, once unwrapped, give different
+  file keys, before computing any header MAC (section 8, step 3 of each
+  specification). A crafted version 2 file of 1024 stanzas, each wrapping a different
+  key for the reader, cost 1024 MACs over its 24 MB header: 67 seconds in the tool.
+  It is now refused in about 6, the cost of trying each stanza. No file a writer makes
+  is affected.
 - Specification clarifications: ECDSA hashes the signed message once; point
   coordinates must be below the field prime; there is no `QLE2SEC_` form; which
   generators may supply randomness; the order of the shared secrets in the combiner
@@ -68,6 +75,30 @@ and has not been reviewed independently.
   coordinates, because `sec1`'s encoder branched on a tag byte derived from the secret.
 - The pure-Rust build compiles without warnings for Windows, which remains untested and
   unsupported (register 8.15).
+- File keys are kept in their own heap allocations, so moving one moves a pointer and
+  leaves no copy of the key in freed memory (register 8.11).
+- From an audit of this release's own work, the tool:
+  - never repeats a secret key, seed or password given where a file name belongs, in
+    any message; reads files given to options (`--key`, `--password-file`, `--psk`,
+    `-R`, `-f`) with a size limit; shows file names with control characters escaped;
+    and refuses an argument that is not UTF-8 with a message instead of a panic;
+  - turns off core dumps, and on Linux makes itself non-dumpable, so that a crash
+    writes no key or plaintext to disk;
+  - cleans up on Ctrl-\ (SIGQUIT) as on Ctrl-C, and after Ctrl-C at a password
+    prompt restores the terminal's echo and exits with code 130;
+  - writes the key file of `qle keygen` whole or not at all, like every other output;
+  - where the file system has no hard links, puts the output in place with
+    `renameat2(RENAME_NOREPLACE)` on Linux, and elsewhere by first claiming the name
+    with an empty file, which an interrupt now removes;
+  - in `qle reencrypt`, reports the encrypting side's error instead of a broken pipe,
+    and says in every case what became of the input's signature.
+- The password floor also refuses control characters, a tab among them; U+FFFD, the
+  mark of a password the terminal could not encode; and passwords of fewer than 20
+  characters that are mostly outside ASCII, since zxcvbn's word lists are English
+  only and it counts an unknown character as 10 guesses. A password is also scored
+  with every separator that occurs more than once removed, and the lower score
+  counts, so `1 2 3 4 5 6 7 8` and `c0rr3ct-h0rs3-b4tt3ry` are refused. None of
+  20,000 generated five-word passphrases is refused.
 
 ### Assurance
 - Constant-time checks of the compiled code: a Valgrind harness ([`rust/ct`](rust/ct))
@@ -91,6 +122,15 @@ and has not been reviewed independently.
   (`cryptography` 51.0.1, with OpenSSL 4.1.1); and checks dependencies with `cargo
   audit`, `cargo deny` ([`deny.toml`](deny.toml)) and `osv-scanner`, which also sees
   advisories published only in GitHub's database.
+- End-to-end tests: 18 scenarios. New: Ctrl-C at a typed-password prompt, and a
+  secret key, seed or password given in place of a file name in each command, which
+  must never be repeated. The interrupt test adds SIGQUIT and a later signal, and
+  checks that any output left is whole. Two tests that could fail by chance were
+  fixed: one could type before the prompt had turned echo off, and one split
+  passphrases on dashes, which some words contain.
+- Mutation testing (`cargo-mutants` 27.1.0) of the signature and key-wrap code: of 95
+  mutants, 64 were caught by the tests, 30 did not compile, and one survived, a
+  length check in signature verification, now caught by a new unit test.
 - New documents: the combiner's security argument
   ([`docs/COMBINER.md`](docs/COMBINER.md)), the migration plan
   ([`docs/MIGRATION.md`](docs/MIGRATION.md)), an advisory written in advance for the

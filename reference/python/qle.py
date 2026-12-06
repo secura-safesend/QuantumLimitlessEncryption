@@ -733,17 +733,26 @@ def _decrypt_v1(data, seed, password, psk, sender):
     end = len(data) - (SIG_BLOCK_LEN if signed else 0)
     if end < body_len + MAC_LEN:
         raise QLEError()
-    for file_key in candidates:
-        mac, payload_key = file_keys(file_key, psk, body)
-        if hmac.compare_digest(mac, stored_mac):
-            plaintext = open_payload(payload_key, data[body_len + MAC_LEN:end])
-            if not signed:
-                return plaintext, None
-            signed_by = open_signature_block(data[end:], file_key, psk, mac, plaintext)
-            if sender is not None and not hmac.compare_digest(sender, signed_by):
-                raise QLEError()
-            return plaintext, signed_by
-    raise QLEError()
+    file_key = _agreed_file_key(candidates)
+    mac, payload_key = file_keys(file_key, psk, body)
+    if not hmac.compare_digest(mac, stored_mac):
+        raise QLEError()
+    plaintext = open_payload(payload_key, data[body_len + MAC_LEN:end])
+    if not signed:
+        return plaintext, None
+    signed_by = open_signature_block(data[end:], file_key, psk, mac, plaintext)
+    if sender is not None and not hmac.compare_digest(sender, signed_by):
+        raise QLEError()
+    return plaintext, signed_by
+
+
+def _agreed_file_key(candidates):
+    """SPEC section 8 step 3 (both versions): the one file key that every stanza
+    which unwrapped gives. None, or two that differ: the file is refused, before
+    any header MAC is computed."""
+    if not candidates or not all(hmac.compare_digest(k, candidates[0]) for k in candidates):
+        raise QLEError()
+    return candidates[0]
 
 
 # ---- Decrypt (SPEC section 8): version 2 ------------------------------------------
@@ -817,17 +826,17 @@ def _decrypt_v2(data, seed, password, psk, sender):
     end = len(data) - (SIG2_BLOCK_LEN if signed else 0)
     if end < body_len + MAC_LEN:
         raise QLEError()
-    for file_key in candidates:
-        mac, payload_key = file_keys2(file_key, psk, body)
-        if hmac.compare_digest(mac, stored_mac):
-            plaintext = open_payload(payload_key, data[body_len + MAC_LEN:end])
-            if not signed:
-                return plaintext, None
-            signed_by = open_signature_block2(data[end:], file_key, psk, mac, plaintext)
-            if sender is not None and not hmac.compare_digest(sender, signed_by):
-                raise QLEError()  # also when `sender` is a version 1 key
-            return plaintext, signed_by
-    raise QLEError()
+    file_key = _agreed_file_key(candidates)
+    mac, payload_key = file_keys2(file_key, psk, body)
+    if not hmac.compare_digest(mac, stored_mac):
+        raise QLEError()
+    plaintext = open_payload(payload_key, data[body_len + MAC_LEN:end])
+    if not signed:
+        return plaintext, None
+    signed_by = open_signature_block2(data[end:], file_key, psk, mac, plaintext)
+    if sender is not None and not hmac.compare_digest(sender, signed_by):
+        raise QLEError()  # also when `sender` is a version 1 key
+    return plaintext, signed_by
 
 
 def decrypt(data: bytes, **kwargs) -> bytes:

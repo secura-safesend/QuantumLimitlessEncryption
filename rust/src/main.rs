@@ -69,15 +69,44 @@ come after -- or be written as ./-name.
 type Res<T> = Result<T, String>;
 
 fn main() -> ExitCode {
+    no_core_dumps();
+    // Before any other thread starts, so that every thread inherits the mask.
+    #[cfg(unix)]
+    watch_quit();
     install_cleanup_handler();
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    match run(&args) {
+    match arguments().and_then(|args| run(&args)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             note(&format!("qle: {message}"));
             ExitCode::FAILURE
         }
     }
+}
+
+/// The arguments, as text. One that is not UTF-8 is refused with a message
+/// rather than a panic.
+fn arguments() -> Res<Vec<String>> {
+    std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.into_string().map_err(|_| "an argument is not valid UTF-8 text: give the file a UTF-8 name, or make a link to it that has one".to_string()))
+        .collect()
+}
+
+/// Keep secrets out of core files: a crash or Ctrl-\ must not write a password,
+/// a key or plaintext to disk. On Linux the process is also marked not
+/// dumpable, which keeps other processes of the same user from attaching a
+/// debugger to it. Best effort: nothing else depends on it.
+fn no_core_dumps() {
+    #[cfg(unix)]
+    let _ = nix::sys::resource::setrlimit(nix::sys::resource::Resource::RLIMIT_CORE, 0, 0);
+    #[cfg(target_os = "linux")]
+    let _ = nix::sys::prctl::set_dumpable(false);
+}
+
+/// How to name a file in a message: control characters, which could act on the
+/// terminal, are written as escapes.
+fn shown(name: &str) -> String {
+    name.chars().map(|c| if c.is_control() { c.escape_default().to_string() } else { c.to_string() }).collect()
 }
 
 /// Print a result. A closed or full standard output is an error, not a panic.
@@ -126,9 +155,10 @@ fn text(e: Error) -> String {
 
 fn keygen(path: &str) -> Res<()> {
     let secret = SecretKey::generate().map_err(text)?;
-    let mut file = private_new_file().open(path).map_err(|e| format!("{path}: {e}"))?;
-    writeln!(file, "{}", secret.to_text().as_str()).map_err(|e| format!("{path}: {e}"))?;
-    file.sync_all().map_err(|e| format!("{path}: {e}"))?;
+    // Like every output: written in full, then named, so that a failure, such
+    // as a full disk, leaves no empty or partial key file. Written to the file
+    // itself, past the buffer, so that no copy of the key is left in it.
+    with_output(path, |out| writeln!(out.get_mut(), "{}", secret.to_text().as_str()).map_err(Error::Io)).map_err(text)?;
     say(&secret.public_key().to_text())?;
     note(&format!("fingerprint: {}", secret.public_key().fingerprint()));
     Ok(())
@@ -140,7 +170,7 @@ fn print_public(command: &str, rest: &[String]) -> Res<()> {
     let [path] = &o.paths[..] else {
         return Err("expected exactly one KEYFILE; run `qle --help` for usage".into());
     };
-    let secret = read_secret(path)?;
+    let secret = read_secret(path, "KEYFILE")?;
     let format = o.format.unwrap_or(Format::V2);
     let (key_text, fingerprint) = if command == "pub" {
         let key = secret.public_key_for(format);
@@ -162,35 +192,43 @@ fn print_fingerprints(rest: &[String]) -> Res<()> {
     if o.paths.is_empty() {
         return Err("expected at least one KEY; run `qle --help` for usage".into());
     }
-    for given in &o.paths {
+    for (position, given) in o.paths.iter().enumerate() {
+        // A secret key is refused, and never repeated, however it is wrapped:
+        // pasted with a quote or a no-break space, it is not a file name either.
+        if given.to_ascii_uppercase().contains("QLE1SEC_") {
+            return Err(SECRET_KEY_GIVEN.into());
+        }
         let trimmed = given.trim_matches([' ', '\t', '\n', '\r']);
         if KEY_PREFIXES.iter().any(|prefix| trimmed.starts_with(prefix)) {
             say(&describe_key(trimmed).map_err(|e| format!("argument: {e}"))?)?;
             continue;
         }
-        let content = Zeroizing::new(fs::read_to_string(given).map_err(|e| format!("{given}: {e}"))?);
+        // Named by position if it cannot be read: it may be a key's bare seed.
+        let content = Zeroizing::new(read_key_list(given, &format!("argument {} as a file of keys", position + 1))?);
         let mut found = false;
         for (number, line) in content.lines().enumerate() {
             let line = line.split('#').next().unwrap_or("").trim_matches([' ', '\t', '\n', '\r']);
             if !line.is_empty() {
-                say(&describe_key(line).map_err(|e| format!("{given}, line {}: {e}", number + 1))?)?;
+                say(&describe_key(line).map_err(|e| format!("{}, line {}: {e}", shown(given), number + 1))?)?;
                 found = true;
             }
         }
         if !found {
-            return Err(format!("{given}: no key found"));
+            return Err(format!("{}: no key found", shown(given)));
         }
     }
     Ok(())
 }
 
 const KEY_PREFIXES: [&str; 5] = ["QLE1PUB_", "QLE2PUB_", "QLE1SIG_", "QLE2SIG_", "QLE1SEC_"];
+const SECRET_KEY_GIVEN: &str =
+    "this is a secret key, which has no fingerprint of its own; `qle pub KEYFILE` and `qle sigpub KEYFILE` print the fingerprints of its public keys";
 
 /// One output line of `qle fingerprint`. Never repeats the key's text, so that
 /// a secret key given by mistake is not echoed.
 fn describe_key(text: &str) -> Res<String> {
     if text.starts_with("QLE1SEC_") {
-        return Err("this is a secret key, which has no fingerprint of its own; `qle pub KEYFILE` and `qle sigpub KEYFILE` print the fingerprints of its public keys".into());
+        return Err(SECRET_KEY_GIVEN.into());
     }
     if text.starts_with("QLE1SIG_") || text.starts_with("QLE2SIG_") {
         let key = SigningPublicKey::from_text(text).map_err(text_error)?;
@@ -219,9 +257,42 @@ fn private_new_file() -> OpenOptions {
     options
 }
 
-fn read_secret(path: &str) -> Res<SecretKey> {
-    let content = Zeroizing::new(fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?);
-    SecretKey::from_text(&content).map_err(|e| format!("{path}: {e}"))
+/// The most a key file, password file or pre-shared key file may hold.
+const PRIVATE_FILE_LIMIT: usize = 64 * 1024;
+/// The most a file of public keys may hold: 1024 version 2 keys take about 32 MB.
+const KEY_LIST_LIMIT: usize = 64 << 20;
+
+/// Read a file that holds a secret: a key, a password or a pre-shared key. A
+/// message about it names `what` (the option), never the argument: a key or a
+/// password given by mistake in place of a file name must not be printed.
+fn read_private(path: &str, what: &str) -> Res<Zeroizing<Vec<u8>>> {
+    let file = File::open(path).map_err(|e| format!("cannot read {what}: {e}"))?;
+    // Room for one byte more than allowed, so that the buffer never moves and
+    // leaves a copy of the secret behind.
+    let mut content = Zeroizing::new(Vec::with_capacity(PRIVATE_FILE_LIMIT + 1));
+    file.take(PRIVATE_FILE_LIMIT as u64 + 1).read_to_end(&mut content).map_err(|e| format!("cannot read {what}: {e}"))?;
+    if content.len() > PRIVATE_FILE_LIMIT {
+        return Err(format!("{what} is too large: it should hold a key or a password ({} KiB at most)", PRIVATE_FILE_LIMIT / 1024));
+    }
+    Ok(content)
+}
+
+/// Read a file of public keys. As with `read_private`, an argument that cannot
+/// be read is not repeated: it may be a secret key given by mistake.
+fn read_key_list(path: &str, what: &str) -> Res<String> {
+    let file = File::open(path).map_err(|e| format!("cannot read {what}: {e}"))?;
+    let mut content = Vec::new();
+    file.take(KEY_LIST_LIMIT as u64 + 1).read_to_end(&mut content).map_err(|e| format!("cannot read {what}: {e}"))?;
+    if content.len() > KEY_LIST_LIMIT {
+        return Err(format!("{what} is too large to be a list of keys ({} MiB at most)", KEY_LIST_LIMIT >> 20));
+    }
+    String::from_utf8(content).map_err(|_| format!("{what} is not text"))
+}
+
+fn read_secret(path: &str, what: &str) -> Res<SecretKey> {
+    let content = read_private(path, what)?;
+    let text = std::str::from_utf8(&content).map_err(|_| format!("{what} is not a QLE secret key"))?;
+    SecretKey::from_text(text).map_err(|e| format!("{what}: {e}"))
 }
 
 /// Passwords are normalised to Unicode NFC so the same typed text always gives
@@ -235,17 +306,25 @@ fn normalise(text: &str) -> Zeroizing<String> {
     out
 }
 
-/// The password exactly as given: the first line of FILE, or what was typed.
-fn raw_password(file: Option<&str>, confirm: bool, what: &str) -> Res<Zeroizing<Vec<u8>>> {
+/// The password exactly as given: the first line of the file given to
+/// `option`, or what was typed.
+fn raw_password(file: Option<&str>, option: &str, confirm: bool, what: &str) -> Res<Zeroizing<Vec<u8>>> {
     if let Some(path) = file {
-        let content = Zeroizing::new(fs::read(path).map_err(|e| format!("{path}: {e}"))?);
+        let content = read_private(path, &format!("the file given to {option}"))?;
         let line = content.split(|&b| b == b'\n').next().unwrap_or(&[]);
         return Ok(Zeroizing::new(line.strip_suffix(b"\r").unwrap_or(line).to_vec()));
     }
     let ask = |prompt: &str| {
-        rpassword::prompt_password(prompt)
-            .map(Zeroizing::new)
-            .map_err(|e| format!("cannot ask for a password ({e}); without a terminal, use a password file option"))
+        // The prompt turns echo off; an interrupt must not leave it off.
+        save_terminal();
+        let answer = rpassword::prompt_password(prompt);
+        forget_terminal();
+        match answer {
+            Ok(text) => Ok(Zeroizing::new(text)),
+            // Ctrl-C at the prompt: stop as for any other interrupt.
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => clean_up_and_exit(130),
+            Err(e) => Err(format!("cannot ask for a password ({e}); without a terminal, use a password file option")),
+        }
     };
     let first = ask(&format!("{what}: "))?;
     if confirm {
@@ -258,8 +337,8 @@ fn raw_password(file: Option<&str>, confirm: bool, what: &str) -> Res<Zeroizing<
 }
 
 /// A password for a new file: text, normalised, long enough and hard to guess.
-fn new_password(file: Option<&str>, what: &str) -> Res<Zeroizing<String>> {
-    let raw = raw_password(file, true, what)?;
+fn new_password(file: Option<&str>, option: &str, what: &str) -> Res<Zeroizing<String>> {
+    let raw = raw_password(file, option, true, what)?;
     let password = normalise(std::str::from_utf8(&raw).map_err(|_| "password must be text (UTF-8)")?);
     check_strength(&password)?;
     Ok(password)
@@ -277,7 +356,7 @@ fn check_strength(password: &str) -> Res<()> {
 /// exact bytes if they differ. The format allows any bytes, so a file made by
 /// other software may use a password that is not normalised.
 fn old_passwords(file: Option<&str>) -> Res<Vec<Zeroizing<Vec<u8>>>> {
-    let raw = raw_password(file, false, "Password")?;
+    let raw = raw_password(file, "--password-file", false, "Password")?;
     let mut candidates = Vec::new();
     if let Ok(text) = std::str::from_utf8(&raw) {
         candidates.push(Zeroizing::new(normalise(text).as_bytes().to_vec()));
@@ -340,13 +419,14 @@ fn number<T: std::str::FromStr>(value: &str, name: &str) -> Res<T> {
     value.parse().map_err(|_| format!("{name} needs a whole number, not {value}"))
 }
 
-fn read_psk(path: &str) -> Res<Zeroizing<Vec<u8>>> {
-    let psk = Zeroizing::new(fs::read(path).map_err(|e| format!("{path}: {e}"))?);
+fn read_psk(path: &str, option: &str) -> Res<Zeroizing<Vec<u8>>> {
+    let what = format!("the file given to {option}");
+    let psk = read_private(path, &what)?;
     if psk.len() != qle::PSK_LEN {
-        return Err(format!("{path}: a pre-shared key file must hold exactly {} bytes, but has {}", qle::PSK_LEN, psk.len()));
+        return Err(format!("{what} must hold exactly {} bytes, but has {}", qle::PSK_LEN, psk.len()));
     }
     if psk.iter().all(|&b| b == 0) {
-        return Err(format!("{path}: a pre-shared key must be random, but this one is all zero bytes"));
+        return Err(format!("{what}: a pre-shared key must be random, but this one is all zero bytes"));
     }
     Ok(psk)
 }
@@ -386,8 +466,12 @@ fn parse(args: &[String], allowed: &[&str]) -> Res<Options> {
         if !allowed.contains(&canonical) {
             return Err(if KNOWN.contains(&canonical) {
                 format!("{name} does not apply here; run `qle --help` for usage")
+            } else if !name.starts_with("--") && name.chars().count() > 2 {
+                // Such as -pSecret: only the option is repeated, not what follows.
+                let option: String = name.chars().take(2).collect();
+                format!("unknown option {option}...: give each option as a separate argument, and its value, if it takes one, as the next")
             } else {
-                format!("unknown option {name}")
+                format!("unknown option {}", shown(name))
             });
         }
         let mut value = || -> Res<String> {
@@ -396,7 +480,7 @@ fn parse(args: &[String], allowed: &[&str]) -> Res<Options> {
             }
             match it.next() {
                 Some(next) if !next.starts_with('-') => Ok(next.clone()),
-                Some(next) => Err(format!("{name} needs a value, but is followed by {next}")),
+                Some(_) => Err(format!("{name} needs a value, but the next argument starts with -")),
                 None => Err(format!("{name} needs a value")),
             }
         };
@@ -411,11 +495,11 @@ fn parse(args: &[String], allowed: &[&str]) -> Res<Options> {
             }
             "--recipients-file" => {
                 let path = value()?;
-                for line in fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?.lines() {
+                for line in read_key_list(&path, &format!("the file given to {name}"))?.lines() {
                     // Anything from # to the end of the line is a comment.
                     let line = line.split('#').next().unwrap_or("").trim_matches([' ', '\t', '\n', '\r']);
                     if !line.is_empty() {
-                        o.recipients.push(PublicKey::from_text(line).map_err(|e| format!("{path}: {e}"))?);
+                        o.recipients.push(PublicKey::from_text(line).map_err(|e| format!("{}: {e}", shown(&path)))?);
                     }
                 }
             }
@@ -426,7 +510,7 @@ fn parse(args: &[String], allowed: &[&str]) -> Res<Options> {
                 let content = if given.starts_with("QLE1SIG_") || given.starts_with("QLE2SIG_") {
                     given
                 } else {
-                    fs::read_to_string(&given).map_err(|e| format!("{given}: {e}"))?
+                    read_key_list(&given, &format!("the file given to {name}"))?
                 };
                 once(&mut o.from, SigningPublicKey::from_text(&content).map_err(|e| format!("{name}: {e}"))?, name)?;
             }
@@ -452,9 +536,9 @@ fn parse(args: &[String], allowed: &[&str]) -> Res<Options> {
                 };
                 once(&mut o.format, format, name)?;
             }
-            "--psk-file" => once(&mut o.psk, read_psk(&value()?)?, name)?,
-            "--new-psk-file" => once(&mut o.new_psk, read_psk(&value()?)?, name)?,
-            _ => return Err(format!("unknown option {name}")),
+            "--psk-file" => once(&mut o.psk, read_psk(&value()?, name)?, name)?,
+            "--new-psk-file" => once(&mut o.new_psk, read_psk(&value()?, name)?, name)?,
+            _ => return Err(format!("unknown option {}", shown(name))),
         }
         if inline.is_some() {
             return Err(format!("{name} does not take a value"));
@@ -471,7 +555,7 @@ fn parse_files(args: &[String], allowed: &[&str]) -> Res<Options> {
     }
     // Checked now, before any password prompt or long computation.
     if Path::new(&o.paths[1]).symlink_metadata().is_ok() {
-        return Err(format!("{}: already exists", o.paths[1]));
+        return Err(format!("{}: already exists", shown(&o.paths[1])));
     }
     Ok(o)
 }
@@ -535,26 +619,82 @@ fn password_kdf(o: &Options, format: Format, with_password: bool) -> Res<Passwor
 /// The temporary file currently being written, removed if the process is
 /// interrupted. Unused when the file has no name (Linux, below).
 static TEMP_FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// The name claimed for the output where there are no hard links (see `place`),
+/// removed too if the process is interrupted before the file is moved onto it.
+static CLAIMED_NAME: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-fn set_temp(path: Option<PathBuf>) {
-    if let Ok(mut slot) = TEMP_FILE.lock() {
+fn remember(slot: &Mutex<Option<PathBuf>>, path: Option<PathBuf>) {
+    if let Ok(mut slot) = slot.lock() {
         *slot = path;
     }
+}
+
+/// The terminal's settings from before a password prompt, put back if the run
+/// is interrupted while the prompt has echo turned off.
+#[cfg(unix)]
+static PROMPT_TERMINAL: Mutex<Option<(File, nix::sys::termios::Termios)>> = Mutex::new(None);
+
+fn save_terminal() {
+    #[cfg(unix)]
+    if let Ok(tty) = OpenOptions::new().read(true).write(true).open("/dev/tty") {
+        if let (Ok(settings), Ok(mut slot)) = (nix::sys::termios::tcgetattr(&tty), PROMPT_TERMINAL.lock()) {
+            *slot = Some((tty, settings));
+        }
+    }
+}
+
+fn forget_terminal() {
+    #[cfg(unix)]
+    if let Ok(mut slot) = PROMPT_TERMINAL.lock() {
+        *slot = None;
+    }
+}
+
+/// Stop after an interrupt: remove the unfinished output, put the terminal back
+/// as it was, and exit with `code`.
+fn clean_up_and_exit(code: i32) -> ! {
+    for slot in [&TEMP_FILE, &CLAIMED_NAME] {
+        if let Ok(slot) = slot.lock() {
+            if let Some(path) = slot.as_ref() {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+    #[cfg(unix)]
+    if let Ok(slot) = PROMPT_TERMINAL.lock() {
+        if let Some((tty, settings)) = slot.as_ref() {
+            let _ = nix::sys::termios::tcsetattr(tty, nix::sys::termios::SetArg::TCSANOW, settings);
+        }
+    }
+    std::process::exit(code);
 }
 
 fn install_cleanup_handler() {
     // Best effort: if the handler cannot be installed the tool still works,
     // but the signals may already be caught with nothing left to act on them.
-    let installed = ctrlc::set_handler(|| {
-        if let Ok(slot) = TEMP_FILE.lock() {
-            if let Some(path) = slot.as_ref() {
-                let _ = fs::remove_file(path);
-            }
-        }
-        std::process::exit(130);
-    });
-    if installed.is_err() {
+    if ctrlc::set_handler(|| clean_up_and_exit(130)).is_err() {
         note("qle: note: could not watch for interrupts, so Ctrl-C may not stop this run");
+    }
+}
+
+/// Ctrl-\ (SIGQUIT) stops the run like Ctrl-C, instead of the default, which
+/// would leave a temporary file behind. The signal is blocked before any other
+/// thread starts, so that every thread inherits that, and one thread waits for it.
+#[cfg(unix)]
+fn watch_quit() {
+    use nix::sys::signal::{SigSet, Signal};
+    let mut quit = SigSet::empty();
+    quit.add(Signal::SIGQUIT);
+    if quit.thread_block().is_err() {
+        return;
+    }
+    let waiting = std::thread::Builder::new().spawn(move || {
+        if quit.wait().is_ok() {
+            clean_up_and_exit(131);
+        }
+    });
+    if waiting.is_err() {
+        let _ = quit.thread_unblock();
     }
 }
 
@@ -565,12 +705,12 @@ struct TempFile(PathBuf);
 impl Drop for TempFile {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
-        set_temp(None);
+        remember(&TEMP_FILE, None);
     }
 }
 
 fn in_context(what: &Path, e: io::Error) -> Error {
-    Error::Io(io::Error::new(e.kind(), format!("{}: {e}", what.display())))
+    Error::Io(io::Error::new(e.kind(), format!("{}: {e}", shown(&what.display().to_string()))))
 }
 
 /// Give the finished temporary file its final name without ever replacing an
@@ -581,12 +721,24 @@ fn place(link: impl Fn(&Path, &Path) -> io::Result<()>, tmp: &Path, target: &Pat
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(e),
         Err(_) => {
             // No hard links here (FAT and exFAT drives, some phone and network
-            // storage). Claim the name with a new empty file, which fails if
+            // storage). Linux can rename without ever replacing a file.
+            #[cfg(all(target_os = "linux", target_env = "gnu"))]
+            {
+                let renamed = unnamed::rename_noreplace(tmp, target);
+                if !matches!(&renamed, Err(e) if e.kind() != io::ErrorKind::AlreadyExists) {
+                    return renamed;
+                }
+            }
+            // Otherwise claim the name with a new empty file, which fails if
             // anything is already there, then move the finished file onto it.
+            // Until it is moved, an interrupt removes the claimed name too.
             private_new_file().open(target)?;
-            fs::rename(tmp, target).inspect_err(|_| {
+            remember(&CLAIMED_NAME, Some(target.to_path_buf()));
+            let moved = fs::rename(tmp, target).inspect_err(|_| {
                 let _ = fs::remove_file(target);
-            })
+            });
+            remember(&CLAIMED_NAME, None);
+            moved
         }
     }
 }
@@ -633,6 +785,14 @@ mod unnamed {
         let path = format!("/proc/self/fd/{}", file.as_raw_fd());
         linkat(AT_FDCWD, path.as_str(), AT_FDCWD, target, AtFlags::AT_SYMLINK_FOLLOW).map_err(io::Error::from)
     }
+
+    /// Rename `from` to `to`, failing with `AlreadyExists` rather than
+    /// replacing a file. Other errors mean the filesystem cannot do this.
+    #[cfg(target_env = "gnu")]
+    pub(super) fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
+        use nix::fcntl::{renameat2, RenameFlags};
+        renameat2(AT_FDCWD, from, AT_FDCWD, to, RenameFlags::RENAME_NOREPLACE).map_err(io::Error::from)
+    }
 }
 
 /// Write the output through a file that becomes visible under its final name
@@ -664,7 +824,8 @@ fn with_output(output: &str, work: impl FnOnce(&mut BufWriter<File>) -> Result<(
             // file to a named one instead.
             Err(_) => {
                 io::Seek::rewind(&mut file).map_err(|e| in_context(target, e))?;
-                with_named_output(target, |out| io::copy(&mut file, out).map(|_| ()).map_err(Error::Io))
+                // File to file, past the buffer: the kernel can copy it.
+                with_named_output(target, |out| io::copy(&mut file, out.get_mut()).map(|_| ()).map_err(Error::Io))
             }
         };
     }
@@ -680,7 +841,7 @@ fn with_named_output(target: &Path, work: impl FnOnce(&mut BufWriter<File>) -> R
     let name: String = suffix.iter().map(|b| format!("{b:02x}")).collect();
     let tmp = target.with_file_name(format!(".qle-tmp-{name}"));
     let file = private_new_file().open(&tmp).map_err(|e| in_context(target, e))?;
-    set_temp(Some(tmp.clone()));
+    remember(&TEMP_FILE, Some(tmp.clone()));
     let guard = TempFile(tmp);
     let mut writer = BufWriter::new(file);
     work(&mut writer)?;
@@ -695,7 +856,7 @@ fn with_named_output(target: &Path, work: impl FnOnce(&mut BufWriter<File>) -> R
 }
 
 fn open_input(path: &str) -> Res<BufReader<File>> {
-    Ok(BufReader::new(File::open(path).map_err(|e| format!("{path}: {e}"))?))
+    Ok(BufReader::new(File::open(path).map_err(|e| format!("{}: {e}", shown(path)))?))
 }
 
 /// How much of the input is remembered for a second attempt. A wrong password
@@ -761,6 +922,9 @@ impl<R: Read> Read for Replay<R> {
     }
 }
 
+const KEY_FILE: &str = "the key file given to --key";
+const SIGNING_KEY_FILE: &str = "the key file given to --sign";
+
 fn seal(input: &mut impl Read, out: &mut impl Write, lock: &Lock, psk: Option<&[u8]>, signer: Option<&SecretKey>) -> Result<(), Error> {
     match signer {
         Some(signer) => qle::encrypt_signed(input, out, lock, psk, signer),
@@ -780,11 +944,11 @@ fn encrypt(args: &[String]) -> Res<()> {
     check_recipient_versions(&o.recipients, format, true)?;
     let kdf = password_kdf(&o, format, o.password)?;
     let mut input = open_input(&o.paths[0])?;
-    let signer = o.sign.as_deref().map(read_secret).transpose()?;
+    let signer = o.sign.as_deref().map(|path| read_secret(path, SIGNING_KEY_FILE)).transpose()?;
     let psk = o.psk.as_ref().map(|p| p.as_slice());
     let password;
     let lock = if o.password {
-        password = new_password(o.password_file.as_deref(), "Password")?;
+        password = new_password(o.password_file.as_deref(), "--password-file", "Password")?;
         Lock::Password { password: password.as_bytes(), kdf }
     } else {
         Lock::Recipients(&o.recipients)
@@ -803,7 +967,7 @@ impl Credentials {
         if o.password == o.key.is_some() {
             return Err("give either --key or --password".into());
         }
-        let secret = o.key.as_deref().map(read_secret).transpose()?;
+        let secret = o.key.as_deref().map(|path| read_secret(path, KEY_FILE)).transpose()?;
         let passwords = if secret.is_some() { Vec::new() } else { old_passwords(o.password_file.as_deref())? };
         Ok(Credentials { secret, passwords })
     }
@@ -954,9 +1118,15 @@ fn reencrypt_once(input: &mut (impl Read + Send), unlock: &Unlock, psk: Option<&
         let sealed = seal(&mut pipe, out, &new.lock, new.psk, new.signer);
         // Lets the other thread stop if encryption ended early.
         drop(pipe);
-        let opened = opener.join().map_err(|_| Error::Internal("the decrypting thread stopped"))??;
-        sealed?;
-        Ok(opened)
+        match opener.join().map_err(|_| Error::Internal("the decrypting thread stopped"))? {
+            // Whatever else went wrong, a failed decryption is reported as such.
+            Err(Error::DecryptionFailed) => Err(Error::DecryptionFailed),
+            // Decryption stopped because encryption did, for a reason of its
+            // own, such as a full disk: that reason is the one to report.
+            Err(Error::Io(e)) if e.kind() == io::ErrorKind::BrokenPipe => Err(sealed.err().unwrap_or(Error::Io(e))),
+            Err(e) => Err(e),
+            Ok(opened) => sealed.map(|()| opened),
+        }
     })
 }
 
@@ -986,8 +1156,8 @@ fn reencrypt(args: &[String]) -> Res<()> {
     let kdf = password_kdf(&o, Format::V2, o.new_password)?;
     let mut input = Replay::new(open_input(&o.paths[0])?);
     let credentials = Credentials::from_options(&o)?;
-    let signer = o.sign.as_deref().map(read_secret).transpose()?;
-    let new_password = if o.new_password { Some(new_password(o.new_password_file.as_deref(), "New password")?) } else { None };
+    let signer = o.sign.as_deref().map(|path| read_secret(path, SIGNING_KEY_FILE)).transpose()?;
+    let new_password = if o.new_password { Some(new_password(o.new_password_file.as_deref(), "--new-password-file", "New password")?) } else { None };
     let lock = match &new_password {
         Some(password) => Lock::Password { password: password.as_bytes(), kdf },
         None => Lock::Recipients(&o.recipients),
@@ -1003,15 +1173,22 @@ fn reencrypt(args: &[String]) -> Res<()> {
         Ok(opened.expect("set when the output was written"))
     });
     let opened = result.map_err(|e| failure_message(e, &input, o.from.as_ref()))?;
-    report(&opened, o.from.is_some());
+    // First what was learned about the input, then what the output is.
+    match (&opened.signer, o.from.is_some()) {
+        (Some(_), true) => note("qle: the input's signature verified: it was signed by the key given with --from"),
+        (Some(key), false) => note(&format!("qle: the input was signed by a key with fingerprint {}; use --from to require a known sender", key.fingerprint())),
+        (None, _) => note("qle: the input was not signed: nothing proves who sent it"),
+    }
     note(&format!("qle: read a version {} file; wrote a version 2 file", opened.format.number()));
     match (&opened.signer, &signer) {
-        (Some(_), None) => note("qle: the input was signed, but a signature cannot be carried over to a new file: the output is not signed (use --sign to sign it yourself)"),
-        (Some(original), Some(_)) => note(&format!(
-            "qle: the input was signed by {}; that signature cannot be carried over, and the output is signed by your key instead",
-            original.fingerprint()
+        (Some(_), None) => note("qle: a signature cannot be carried over to a new file: the output is not signed (use --sign to sign it yourself)"),
+        (Some(original), Some(own)) => note(&format!(
+            "qle: the input's signature, by {}, cannot be carried over; the output is signed by your key instead ({})",
+            original.fingerprint(),
+            own.signing_public_key_for(Format::V2).fingerprint()
         )),
-        _ => {}
+        (None, Some(own)) => note(&format!("qle: the output is signed by your key ({})", own.signing_public_key_for(Format::V2).fingerprint())),
+        (None, None) => {}
     }
     if psk.is_some() && new.psk.is_none() {
         note("qle: the input used a pre-shared key and the output does not (use --new-psk-file to keep one)");

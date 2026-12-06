@@ -11,6 +11,9 @@ pub const MIN_CHARS: usize = 12;
 pub const MAX_BYTES: usize = 128;
 /// A new password must need at least 10^12 guesses by zxcvbn's estimate.
 pub const MIN_GUESSES_LOG10: f64 = 12.0;
+/// A password mostly of characters outside ASCII needs at least this many (see
+/// `weakness`).
+pub const MIN_CHARS_OTHER_SCRIPTS: usize = 20;
 pub const WORDS_DEFAULT: usize = 6;
 pub const WORDS_MIN: usize = 5;
 /// The longest word has 9 letters, so 12 words and 11 dashes fit in 128 bytes.
@@ -22,22 +25,55 @@ const CONTEXT: &[&str] = &["qle", "quantum", "limitless", "encryption", "encrypt
 /// The EFF large wordlist (CC BY 3.0 US, see NOTICE): dice digits, a tab, a word.
 const WORDLIST: &str = include_str!("../data/eff_large_wordlist.txt");
 
+/// Characters that people put between the parts of a password.
+fn is_separator(c: char) -> bool {
+    c.is_whitespace() || "-_.,/+:".contains(c)
+}
+
 /// Why `password` may not be set as a new password, or `None` if it may. The
 /// reason is one clause, for the caller to complete with its own advice.
 /// zxcvbn knows common passwords, words, names, dates, keyboard patterns and
 /// common substitutions. It looks at the first 100 characters only, so a long
 /// password whose start is weak is refused even if the rest is strong.
 pub fn weakness(password: &str) -> Option<String> {
-    if password.chars().count() < MIN_CHARS {
+    let chars = password.chars().count();
+    if chars < MIN_CHARS {
         return Some(format!("password must be at least {MIN_CHARS} characters"));
     }
     if password.len() > MAX_BYTES {
         return Some(format!("password must be at most {MAX_BYTES} bytes"));
     }
-    if password.contains('\0') {
-        return Some("password must not contain a zero byte".into());
+    // The password prompt drops control characters, such as a tab, and turns
+    // input that is not UTF-8 into U+FFFD: a password containing either could
+    // not be typed again the same way.
+    if password.chars().any(char::is_control) {
+        return Some("password must not contain control characters, such as a tab, a line break or a zero byte, which cannot be typed at the password prompt".into());
     }
-    let estimate = zxcvbn::zxcvbn(password, CONTEXT);
+    if password.contains('\u{FFFD}') {
+        return Some("password contains U+FFFD, which stands for input that could not be read; check the terminal's character encoding".into());
+    }
+    // zxcvbn's word lists are English, and it scores characters it has no list
+    // for as random ones: twelve Chinese characters always count as 10^12
+    // guesses, however common the phrase. Such a password must be longer.
+    if 2 * password.chars().filter(|c| !c.is_ascii()).count() > chars && chars < MIN_CHARS_OTHER_SCRIPTS {
+        return Some(format!(
+            "a password mostly of characters outside the English alphabet must be at least {MIN_CHARS_OTHER_SCRIPTS} characters, because zxcvbn cannot estimate its strength"
+        ));
+    }
+    // zxcvbn counts each separator as an unknown character, so "1 2 3 4 5 6 7 8"
+    // would count for far more than "12345678". The password is scored again
+    // without each separator it uses more than once, and the lower estimate
+    // stands. Separators used once are kept: in a random password they are
+    // random characters too.
+    let mut estimate = zxcvbn::zxcvbn(password, CONTEXT);
+    let mut joined = Zeroizing::new(String::with_capacity(password.len()));
+    joined.extend(password.chars().filter(|&c| !(is_separator(c) && password.matches(c).nth(1).is_some())));
+    if !joined.is_empty() && joined.len() < password.len() {
+        let without = zxcvbn::zxcvbn(&joined, CONTEXT);
+        if without.guesses_log10() < estimate.guesses_log10() {
+            estimate = without;
+        }
+    }
     if estimate.guesses_log10() < MIN_GUESSES_LOG10 {
         let warning = estimate.feedback().and_then(|f| f.warning()).map(|w| format!(" ({w})")).unwrap_or_default();
         return Some(format!(
@@ -98,11 +134,28 @@ mod tests {
         for weak in ["", "short", "password1234", "correcthorsebatterystaple", "qwertyuiopasdfgh", "aaaaaaaaaaaaaaaaaaaa", "Summer2026!Summer", "Correct-Horse-Battery-Staple", "quantumlimitlessencryption", "QLE-password-2026"] {
             assert!(weakness(weak).is_some(), "{weak:?} accepted");
         }
-        for strong in ["v8#Lq2!xRt9@pWz", "orbit-sly-pumice-brittle-overcast", "Tq7%mZ!e2#Vb9wLs"] {
+        // Found in review: separators, and scripts zxcvbn has no word list for.
+        for weak in ["1 2 3 4 5 6 7 8", "q w e r t y 1 2 3", "c0rr3ct-h0rs3-b4tt3ry", "p.a.s.s.w.o.r.d.1.2.3", "一二三四五六七八九十十一", "我爱你我的宝贝我爱你宝贝", "безопасность"] {
+            assert!(weakness(weak).is_some(), "{weak:?} accepted");
+        }
+        for strong in ["v8#Lq2!xRt9@pWz", "orbit-sly-pumice-brittle-overcast", "Tq7%mZ!e2#Vb9wLs", "x7-Q.r9_Lm2+Wz", "correct horse battery staple is not a secret anymore", "我们在月光下的湖边慢慢走着谈论明年的旅行计划"] {
             assert_eq!(weakness(strong), None, "{strong:?} refused");
         }
         assert!(weakness(&"x7Q!".repeat(33)).is_some(), "over 128 bytes");
         assert!(weakness("v8#Lq2!xRt9@pWz\0").is_some(), "zero byte");
+        // Text the password prompt could not reproduce.
+        assert!(weakness("Tq7%mZ!e2#Vb9w\tLs").unwrap().contains("control characters"));
+        assert!(weakness("Tq7%mZ!e2#Vb9w\u{85}Ls").is_some(), "C1 control");
+        assert!(weakness("Tq7%mZ!e2#Vb9w\u{FFFD}Ls").unwrap().contains("U+FFFD"));
+    }
+
+    /// Whether `phrase` is `count` words of the list joined by dashes. Some
+    /// words contain a dash themselves (t-shirt), so it is not enough to split.
+    fn is_phrase(phrase: &str, words: &std::collections::HashSet<&str>, count: usize) -> bool {
+        if count == 1 {
+            return words.contains(phrase);
+        }
+        phrase.match_indices('-').any(|(i, _)| words.contains(&phrase[..i]) && is_phrase(&phrase[i + 1..], words, count - 1))
     }
 
     #[test]
@@ -120,11 +173,18 @@ mod tests {
         assert!(hits.iter().all(|&h| h > 700 && h < 1300), "{hits:?}");
         assert_eq!(uniform(1).unwrap(), 0);
         // Each length clears the floor and the longest fits the format's limit.
+        let set: std::collections::HashSet<&str> = words.iter().copied().collect();
         for count in WORDS_MIN..=WORDS_MAX {
             let phrase = passphrase(count).unwrap();
-            assert_eq!(phrase.split('-').count(), count);
+            assert!(is_phrase(&phrase, &set, count), "{} is not {count} words", phrase.as_str());
             assert_eq!(weakness(&phrase), None, "{} refused", phrase.as_str());
         }
+        // The shortest kind, many times: the floor must never refuse one.
+        for _ in 0..300 {
+            let phrase = passphrase(WORDS_MIN).unwrap();
+            assert_eq!(weakness(&phrase), None, "{} refused", phrase.as_str());
+        }
+        assert!(is_phrase("t-shirt-acid-yo-yo-oak", &set, 4) || !set.contains("t-shirt"), "a word with a dash");
         let longest = words.iter().map(|w| w.len()).max().unwrap();
         assert!(WORDS_MAX * longest + WORDS_MAX - 1 <= MAX_BYTES);
         assert!(passphrase(WORDS_MIN - 1).is_err() && passphrase(WORDS_MAX + 1).is_err());

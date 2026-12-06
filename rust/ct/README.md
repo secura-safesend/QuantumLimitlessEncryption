@@ -23,8 +23,9 @@ which sends the `getrandom` crate's requests to a function in the harness that r
 is not in use.
 
 Some secret-derived values are public by design: whether a MAC matched, whether a
-password is acceptable, a signature that goes into a file. The library marks each
-of them where it becomes public, through `rust/src/ct.rs`, the way BoringSSL's
+password is acceptable, a public key that goes into a file. A few others are not
+public, but the time taken to handle them is accepted (see below). The library marks
+each of them where it becomes public, through `rust/src/ct.rs`, the way BoringSSL's
 `CONSTTIME_DECLASSIFY` does. Those calls do nothing unless the `ct-hooks` feature
 is enabled, which only this harness does. Third-party code cannot be annotated, so
 reports in it that are understood and accepted are listed in `ct.supp`, each with
@@ -110,15 +111,16 @@ published as "Protecting Dilithium against Leakage", TCHES 2023(4); see Sources 
 | Argon2id | the blocks read after the first half of the first pass | data-dependent addressing is Argon2id's design (RFC 9106, section 3.4); the first half-pass is data-independent, which is what resists cache-timing attacks |
 
 The library declares these values public (`rust/src/ct.rs` and its callers):
-whether a password or pre-shared key is acceptable, whether the header MAC and
-every chunk authenticated, the public keys it derives (each file's ephemeral key
-among them), the header MAC a writer puts in the file, and, for signature
-checking, the signer's public key, the signature and the content root (a hash of
-the plaintext). Verification takes time that depends on these: ECDSA verification
-depends on the content root only through `u1 = z * s^-1`, where `s` is in the
-encrypted signature block, and ML-DSA verification only hashes it. No secret key
-is involved, and the signer's key and signature are encrypted only to hide who
-signed.
+whether a password or pre-shared key is acceptable, whether the file keys that a
+file's stanzas give agree, whether the header MAC and every chunk authenticated,
+the public keys it derives (each file's ephemeral key among them), and the header
+MAC a writer puts in the file. It also releases three values that are not public,
+for signature checking: the signer's public key, the signature and the content
+root (a hash of the plaintext). They are encrypted in the file, to hide who signed,
+and verification takes time that depends on them; that timing is accepted. ECDSA
+verification depends on the content root only through `u1 = z * s^-1`, where `s` is
+in the encrypted signature block, and ML-DSA verification only hashes it. No secret
+key is involved.
 
 Three changes to QLE came out of this work. Parsing a secret key's text form used
 to trim surrounding whitespace by examining the key's own characters; those

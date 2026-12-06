@@ -51,8 +51,11 @@ unicode-normalization = "0.1"
 aws-lc-rs = { version = "1", optional = true }
 zxcvbn = { version = "3", default-features = false }
 
-[target.'cfg(target_os = "linux")'.dependencies]
-nix = { version = "0.32", default-features = false, features = ["fs"] }
+# Already in the tree on every Unix, through ctrlc. fs: the unnamed output file
+# (Linux); process and resource: no core dumps; signal: Ctrl-\; term: the
+# terminal's settings after an interrupted password prompt.
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.32", default-features = false, features = ["fs", "process", "resource", "signal", "term"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { version = "0.4", features = ["wasm_js", "sys_rng"] }

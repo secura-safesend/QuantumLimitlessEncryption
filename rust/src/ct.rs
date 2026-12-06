@@ -4,8 +4,12 @@
 //! every secret marked as undefined, so that a branch or a memory address that
 //! depends on a secret is reported. A few secret-derived values are public by
 //! design: whether a MAC matched, whether a password or pre-shared key is
-//! acceptable, and a public key, header MAC or signature that goes into the
-//! file. The library passes each of
+//! acceptable, whether the file keys in the stanzas agree, and a public key or
+//! header MAC that goes into the file. Three more are not public but are
+//! handled in variable time, which is accepted: the signer's public key, the
+//! signature and the content root, while a signature is checked (they are
+//! encrypted in the file only to hide who signed; see `rust/ct/README.md`).
+//! The library passes each of
 //! them through [`public_bool`] or [`public_bytes`] at the point where it becomes
 //! public, the way BoringSSL's `CONSTTIME_DECLASSIFY` does, so the harness stops
 //! tracking it there and any other report stands out.

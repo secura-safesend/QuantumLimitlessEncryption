@@ -32,7 +32,7 @@ pub use ct::set_public_hook;
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
 use sha2::Sha384;
-use subtle::ConstantTimeEq;
+use subtle::{Choice, ConstantTimeEq};
 use zeroize::Zeroizing;
 
 pub use keys::{PublicKey, SecretKey, SigningPublicKey, PUBLIC_KEY_LEN_V1, PUBLIC_KEY_LEN_V2, SIGNING_PUBLIC_KEY_LEN_V1, SIGNING_PUBLIC_KEY_LEN_V2};
@@ -476,7 +476,7 @@ pub fn decrypt_streaming(
         return Err(Error::DecryptionFailed);
     }
     let mut body = head.to_vec();
-    let candidates: Vec<Zeroizing<[u8; 32]>> = match (mode, unlock) {
+    let candidates: Vec<wrap::FileKey> = match (mode, unlock) {
         (MODE_RECIPIENT, Unlock::SecretKey(secret)) => {
             let mut count_bytes = [0u8; 2];
             read_exact_or_fail(input, &mut count_bytes)?;
@@ -518,17 +518,24 @@ pub fn decrypt_streaming(
     };
     let mut stored_mac = [0u8; MAC_LEN];
     read_exact_or_fail(input, &mut stored_mac)?;
-    let mut found = None;
-    for file_key in &candidates {
-        let (mac, payload_key) = file_keys(format, file_key, psk, &body);
-        // Whether this candidate's MAC matched is public: the file opens or not.
-        if ct::public_bool(bool::from(mac.ct_eq(&stored_mac))) {
-            found = Some((payload_key, signature_key(format, file_key, psk, &mac)));
-            break;
-        }
+    // A writer wraps the same file key in every stanza, so every stanza that
+    // opens for this reader must give the same key (section 8, step 3). Keys
+    // that differ are refused before any header MAC is computed: otherwise a
+    // file of 1024 stanzas, each wrapping another key, would cost one MAC over
+    // its whole 24 MB header per stanza. The keys are compared in constant
+    // time; whether they all agree is public, since the file is then refused.
+    let (file_key, others) = candidates.split_first().ok_or(Error::DecryptionFailed)?;
+    let agree = others.iter().fold(Choice::from(1), |agree, other| agree & file_key[..].ct_eq(&other[..]));
+    if !ct::public_bool(bool::from(agree)) {
+        return Err(Error::DecryptionFailed);
     }
+    let (mac, payload_key) = file_keys(format, file_key, psk, &body);
+    // Whether the MAC matched is public: the file opens or not.
+    if !ct::public_bool(bool::from(mac.ct_eq(&stored_mac))) {
+        return Err(Error::DecryptionFailed);
+    }
+    let sig_key = signature_key(format, file_key, psk, &mac);
     drop(candidates);
-    let (payload_key, sig_key) = found.ok_or(Error::DecryptionFailed)?;
     // A signed file ends with the signature block; keep it out of the payload.
     let mut held = payload::Holdback::new(input, if signed { format.signature_block_len() } else { 0 });
     let root = payload::open_all(&mut held, output, &payload_key, signed)?;

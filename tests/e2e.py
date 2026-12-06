@@ -26,7 +26,18 @@ STANZA_V1, SIGNATURE_BLOCK_V1 = 1713, 7235
 # The cheapest password stretching the format allows, to keep the tests quick.
 CHEAP = ("--memory", 256, "--passes", 1)
 STRONG_PASSWORD = "plinth-oyster-gravel-sonnet-mosaic"
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+# The passphrase word list. Some words contain a dash (t-shirt), so a phrase is
+# checked against the list rather than split on dashes.
+WORDS = {line.split("\t")[1] for line in (ROOT / "rust" / "data" / "eff_large_wordlist.txt").read_text().splitlines()}
 results = []
+
+
+def is_phrase(phrase, count):
+    """Whether `phrase` is `count` words of the list joined by dashes."""
+    if count == 1:
+        return phrase in WORDS
+    return any(phrase[:i] in WORDS and is_phrase(phrase[i + 1:], count - 1) for i, c in enumerate(phrase) if c == "-")
 
 
 def qle(*args, ok=True, cwd=None):
@@ -199,26 +210,30 @@ def interrupted(d):
     with open(d / "in", "wb") as f:
         f.truncate(size)
     qle("encrypt", "-r", pub, d / "in", d / "f.qle")
+    want = sha(d / "in")
     hit = runs = 0
-    signals = [signal.SIGINT, signal.SIGTERM, signal.SIGHUP]
+    signals = [signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT]
     # SIGKILL cannot be caught: only Linux's unnamed O_TMPFILE output survives it
     # without a trace (R-30); elsewhere a .qle-tmp- file can remain.
     if sys.platform.startswith("linux"):
         signals.append(signal.SIGKILL)
     for sig in signals:
-        for delay in (0.02, 0.08):
+        for delay in (0.02, 0.08, 0.3):
             runs += 1
             p = subprocess.Popen([BIN, "decrypt", "-k", key, d / "f.qle", d / "out"],
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             time.sleep(delay)
             p.send_signal(sig)
             code = p.wait()
-            if code != 0:
-                hit += 1
-                assert not (d / "out").exists()
+            if (d / "out").exists():
+                # Finished before the signal arrived, or just as it did: it can be
+                # handled after the output is named. Either way the output is whole.
+                assert sha(d / "out") == want, f"partial output after signal {sig.name}"
+                os.remove(d / "out")
             else:
-                os.remove(d / "out")  # finished before the signal arrived
-            assert not leftovers(d), f"temporary file left after signal {sig}"
+                assert code != 0, "no output, yet success was reported"
+                hit += 1
+            assert not leftovers(d), f"temporary file left after signal {sig.name}"
     assert hit > 0, "no run was actually interrupted; increase QLE_E2E_BIG_MIB"
     names = "/".join(s.name for s in signals)
     return f"{hit} of {runs} runs interrupted mid-way ({names}); no partial or temporary file remained"
@@ -339,16 +354,17 @@ def version_1_migration(d):
 def new_passwords(d):
     """New passwords: weak ones refused, generated passphrases accepted"""
     (d / "in").write_bytes(b"data")
-    for weak in ("short", "password1234", "qwertyuiopasdf", "correcthorsebatterystaple", "Summer2026!Summer"):
+    for weak in ("short", "password1234", "qwertyuiopasdf", "correcthorsebatterystaple", "Summer2026!Summer",
+                 "1 2 3 4 5 6 7 8", "Tq7%mZ!e2#Vb9w\tLs"):
         (d / "pw").write_text(weak + "\n")
         r = subprocess.run([BIN, "encrypt", "--password-file", str(d / "pw"), *map(str, CHEAP), str(d / "in"),
                             str(d / "w.qle")], capture_output=True, text=True)
         assert r.returncode != 0 and "qle passphrase" in r.stderr, (weak, r.stderr)
         assert not (d / "w.qle").exists()
     phrases = {qle("passphrase") for _ in range(5)}
-    assert len(phrases) == 5 and all(len(p.split("-")) == 6 for p in phrases)
+    assert len(phrases) == 5 and all(is_phrase(p, 6) for p in phrases), phrases
     longest = qle("passphrase", "--words", 12)
-    assert len(longest.split("-")) == 12 and len(longest.encode()) <= 128
+    assert is_phrase(longest, 12) and len(longest.encode()) <= 128, longest
     qle("passphrase", "--words", 13, ok=False)
     qle("passphrase", "--words", 4, ok=False)
     (d / "pw").write_text(longest + "\n")
@@ -365,15 +381,17 @@ def new_passwords(d):
         assert (d / "weak.out").read_bytes() == b"old"
     except ImportError:
         pass
-    return "5 weak passwords refused with advice; 6- and 12-word passphrases accepted"
+    return "7 weak passwords refused with advice, one with a tab; 6- and 12-word passphrases accepted"
 
 
 def on_terminal(args, typed, timeout=120):
     """Run qle with a new terminal as its controlling terminal, typing each
-    string in `typed` after the next prompt. Returns the exit code and
-    everything the terminal showed."""
+    string in `typed` after the next prompt (None types Ctrl-C). Returns the
+    exit code, everything the terminal showed, and whether the terminal echoes
+    again once qle has exited."""
     import pty
     import select
+    import termios
     pid, fd = pty.fork()
     if pid == 0:  # the child: /dev/tty is now the new terminal
         try:
@@ -393,19 +411,28 @@ def on_terminal(args, typed, timeout=120):
         shown += chunk
         return chunk
 
+    def echoing():
+        return bool(termios.tcgetattr(fd)[3] & termios.ECHO)
+
     try:
         for text in typed:
             start = len(shown)
             while not shown[start:].rstrip().endswith(b":"):
                 if not read_some():
                     raise AssertionError(f"qle exited before asking; the terminal showed {shown!r}")
-            os.write(fd, text.encode() + b"\n")
+            # The prompt appears before echo is turned off: wait for that, or
+            # what is typed could be shown.
+            wait_until = time.time() + 10
+            while echoing() and time.time() < wait_until:
+                time.sleep(0.001)
+            os.write(fd, b"\x03" if text is None else text.encode() + b"\n")
         while read_some():
             pass
+        status = os.waitpid(pid, 0)[1]
+        echoes = echoing()
     finally:
         os.close(fd)
-        status = os.waitpid(pid, 0)[1]
-    return os.waitstatus_to_exitcode(status), shown.decode(errors="replace")
+    return os.waitstatus_to_exitcode(status), shown.decode(errors="replace"), echoes
 
 
 @scenario
@@ -413,20 +440,72 @@ def typed_passwords(d):
     """Typed passwords: never shown, asked twice when new, and a mistyped or weak one refused"""
     (d / "in").write_bytes(b"typed")
     encrypt = ["encrypt", "--password", *CHEAP, d / "in"]
-    code, shown = on_terminal([*encrypt, d / "mistyped.qle"], [STRONG_PASSWORD, STRONG_PASSWORD + "x"])
+    code, shown, _ = on_terminal([*encrypt, d / "mistyped.qle"], [STRONG_PASSWORD, STRONG_PASSWORD + "x"])
     assert code != 0 and "passwords do not match" in shown, shown
-    code, shown = on_terminal([*encrypt, d / "weak.qle"], ["password1234", "password1234"])
+    code, shown, _ = on_terminal([*encrypt, d / "weak.qle"], ["password1234", "password1234"])
     assert code != 0 and "qle passphrase" in shown, shown
     assert not (d / "mistyped.qle").exists() and not (d / "weak.qle").exists()
-    code, shown = on_terminal([*encrypt, d / "f.qle"], [STRONG_PASSWORD, STRONG_PASSWORD])
+    code, shown, _ = on_terminal([*encrypt, d / "f.qle"], [STRONG_PASSWORD, STRONG_PASSWORD])
     assert code == 0 and "Password: " in shown and "Repeat password: " in shown, shown
     assert STRONG_PASSWORD not in shown, "the password was shown on the terminal"
-    code, shown = on_terminal(["decrypt", "--password", d / "f.qle", d / "out"], [STRONG_PASSWORD])
+    code, shown, _ = on_terminal(["decrypt", "--password", d / "f.qle", d / "out"], [STRONG_PASSWORD])
     assert code == 0 and "Repeat" not in shown and STRONG_PASSWORD not in shown, shown
     assert (d / "out").read_bytes() == b"typed"
-    code, shown = on_terminal(["decrypt", "--password", d / "f.qle", d / "out2"], [STRONG_PASSWORD + "x"])
+    code, shown, _ = on_terminal(["decrypt", "--password", d / "f.qle", d / "out2"], [STRONG_PASSWORD + "x"])
     assert code != 0 and "decryption failed" in shown and not (d / "out2").exists(), shown
-    return "nothing typed is echoed; a mismatch and a weak password are refused; a wrong one fails to decrypt"
+    # Ctrl-C at the prompt stops the run like any interrupt, and the terminal
+    # echoes again afterwards.
+    for _ in range(3):
+        code, shown, echoes = on_terminal(["decrypt", "--password", d / "f.qle", d / "out3"], [None])
+        assert code == 130 and echoes and "cannot ask" not in shown and not (d / "out3").exists(), (code, echoes, shown)
+    return "nothing typed is echoed; a mismatch and a weak password are refused; a wrong one fails; Ctrl-C restores the terminal"
+
+
+@scenario
+def careful_messages(d):
+    """Mistakes: a key or password given where a file name belongs is never repeated"""
+    key, pub = keypair(d, "me")
+    secret = key.read_text().strip()
+    seed = secret[len("QLE1SEC_"):]
+    password = "My-Secret-Pass-2026!"
+    (d / "in").write_bytes(b"data")
+    qle("encrypt", "-r", pub, d / "in", d / "f.qle")
+    attempts = [
+        ["decrypt", "-k", secret, d / "f.qle", d / "o"],
+        ["encrypt", "-r", pub, "-s", secret, d / "in", d / "o"],
+        ["decrypt", "-k", key, "-f", secret, d / "f.qle", d / "o"],
+        ["encrypt", "-R", secret, d / "in", d / "o"],
+        ["pub", secret],
+        ["sigpub", secret],
+        ["reencrypt", "-k", secret, "-r", pub, d / "f.qle", d / "o"],
+        ["encrypt", "--password-file", password, d / "in", d / "o"],
+        ["decrypt", "--password-file", password, d / "f.qle", d / "o"],
+        ["decrypt", "-p" + password, d / "f.qle", d / "o"],
+        ["decrypt", "-k", key, "--psk-file", password, d / "f.qle", d / "o"],
+        ["fingerprint", "\u00a0" + secret],
+        ["fingerprint", "\u201c" + secret + "\u201d"],
+        ["fingerprint", seed],
+    ]
+    for args in attempts:
+        r = subprocess.run([BIN, *map(str, args)], capture_output=True, text=True)
+        assert r.returncode == 1 and not (d / "o").exists(), (args, r.stderr)
+        for given in (secret, seed, password):
+            assert given not in r.stdout + r.stderr, (args, r.stderr)
+    # A file name that is not UTF-8 is refused with a message, not a panic, and
+    # control characters in a name are not sent to the terminal.
+    r = subprocess.run([os.fsencode(BIN), b"decrypt", b"-k", os.fsencode(key), os.fsencode(d) + b"/caf\xe9.qle",
+                        os.fsencode(d / "o")], capture_output=True)
+    assert r.returncode == 1 and b"UTF-8" in r.stderr and b"panicked" not in r.stderr, r.stderr
+    r = subprocess.run([BIN, "decrypt", "-k", key, d / "red\x1b[31m.qle", d / "o"], capture_output=True, text=True)
+    assert r.returncode == 1 and "\x1b" not in r.stderr and "\\u{1b}" in r.stderr, r.stderr
+    # reencrypt describes the input and the output each for what it is.
+    r = subprocess.run([BIN, "reencrypt", "-k", key, "-r", pub, "--sign", key, d / "f.qle", d / "re.qle"],
+                       capture_output=True, text=True)
+    assert r.returncode == 0 and "the input was not signed" in r.stderr and "the output is signed by your key" in r.stderr, r.stderr
+    (d / "me.sig").write_text(qle("sigpub", key) + "\n")
+    qle("decrypt", "-k", key, "--from", d / "me.sig", d / "re.qle", d / "re.out")
+    assert (d / "re.out").read_bytes() == b"data"
+    return f"{len(attempts)} misplaced keys and passwords never echoed; odd file names handled; reencrypt reports both sides"
 
 
 @scenario

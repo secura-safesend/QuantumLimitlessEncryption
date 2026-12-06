@@ -112,3 +112,24 @@ pub(crate) fn open_block(format: Format, block: &[u8], sig_key: &[u8; 32], mac: 
     }
     SigningPublicKey::from_bytes(key_bytes).ok()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The lengths are checked first. Through the library they are always
+    /// right, since the signature block has a fixed length, so only a direct
+    /// call shows that a key or signature of another length is refused rather
+    /// than sliced (which would panic) or read in part.
+    #[test]
+    fn wrong_lengths_are_refused() {
+        for format in [Format::V1, Format::V2] {
+            let key = vec![0u8; format.signing_public_key_len()];
+            let signature = vec![0u8; format.signature_len()];
+            let longer = [&signature[..], &[0u8; 5]].concat();
+            for (key, signature) in [(&key[..], &signature[..10]), (&key[..10], &signature[..]), (&key[..], &longer[..])] {
+                assert!(!verify(format, key, signature, &[0u8; 48], &[0u8; 48]));
+            }
+        }
+    }
+}

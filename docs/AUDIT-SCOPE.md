@@ -312,15 +312,19 @@ secret keys, passwords and pre-shared keys from files, often on shared machines.
   nothing remains even after SIGKILL.
 - Where that is not possible: a named `.qle-tmp-` file with a random 16-hex-digit suffix,
   created exclusively with mode 0600, and removed on an error, on a panic and on SIGINT,
-  SIGTERM or SIGHUP. It is put in place with a hard link or, where hard links are
-  unavailable, by claiming the name with a new empty file and renaming over it. Outside
-  Linux, SIGKILL can leave it behind (R-30).
+  SIGTERM, SIGHUP or SIGQUIT. It is put in place with a hard link or, where hard links
+  are unavailable, with `renameat2(RENAME_NOREPLACE)` (Linux with glibc) or by claiming
+  the name with a new empty file and renaming over it; an interrupt between the two
+  removes the claimed name too. Outside Linux, SIGKILL can leave the file behind (R-30).
+- Core dumps are off for the whole run, and an interrupted password prompt puts the
+  terminal's settings back.
 - Output never replaces an existing file. On Windows, which is not supported, new files
   get the folder's default permissions (8.15).
 
 **Where.** `private_new_file`, `with_output`, `with_named_output`, `place`, the `unnamed`
-module, `TempFile`, `install_cleanup_handler`, `read_secret`, `read_psk`, `raw_password`,
-`Replay` and `reencrypt_once` in `rust/src/main.rs`.
+module, `TempFile`, `install_cleanup_handler`, `clean_up_and_exit`, `watch_quit`,
+`no_core_dumps`, `read_private`, `read_secret`, `read_psk`, `raw_password`, `Replay` and
+`reencrypt_once` in `rust/src/main.rs`.
 
 **Look for.** Races with another local user in a shared directory (symbolic links, hard
 links, the claim-then-rename fallback); the moment between creating the named temporary
@@ -376,7 +380,7 @@ AWS-LC is not in the WebAssembly build. The versions, from `rust/Cargo.lock`:
 | Password stretching | `argon2` 0.6.0, `blake2` 0.11.0, `pbkdf2` 0.13.0; `rayon` 1.12.0 computes Argon2id's four lanes in parallel (default `parallel-kdf` feature) |
 | Constant-time helpers | `subtle` 2.6.1, `ctutils` 0.4.8, `cmov` 0.5.4 |
 | Randomness, encoding, memory | `getrandom` 0.4.3, `rand_core` 0.10.1, `base64ct` 1.8.3, `zeroize` 1.9.2, `hybrid-array` 0.4.15 |
-| The `qle` tool only; not cryptographic | `ctrlc` 3.5.3, `nix` 0.32.0 (Linux), `rpassword` 7.5.5, `unicode-normalization` 0.1.26, `zxcvbn` 3.1.2 (also in the website's policy module) |
+| The `qle` tool only; not cryptographic | `ctrlc` 3.5.3, `nix` 0.32.0 (Unix), `rpassword` 7.5.5, `unicode-normalization` 0.1.26, `zxcvbn` 3.1.2 (also in the website's policy module) |
 | WebAssembly bindings | `wasm-bindgen` 0.2.130 |
 
 The Python reference uses `cryptography` 51.0.1 (which bundles OpenSSL 4.1.1, according
@@ -434,7 +438,7 @@ locked 51.0.1); the others were not. Section 7.3 has the commands, and
 | Project Wycheproof (`vectors/wycheproof/`) | 2,272 cases in 11 files | `rust/tests/wycheproof.rs`, Rust only; AES-GCM against both backends |
 | Interoperability of the `qle` tool and the Python reference | 129 checks: both versions, both modes, pre-shared keys, signatures, re-encryption, refusals | `reference/python/interop_test.py` |
 | Robustness | 10 tests: every single-bit flip, truncation and extension rejected; password-file tampering; hostile password parameters refused quickly; 3,000 pseudo-random inputs; batch boundaries; all-or-nothing against streaming; signed-file tampering; the maximum recipient count | `rust/tests/robustness.rs` |
-| End-to-end runs of the `qle` tool | 17 scenarios | `tests/e2e.py` |
+| End-to-end runs of the `qle` tool | 18 scenarios | `tests/e2e.py` |
 
 The Wycheproof extracts come from upstream commit
 `c0cfeee0654850a5f407628a00381e6e685227cd`. Only the test groups for QLE's parameters are

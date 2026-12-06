@@ -42,12 +42,19 @@ pub(crate) fn wrap(format: Format, wrap_key: &[u8; 32], file_key: &[u8; 32]) -> 
     seal_once(wrap_key, format.labels().file_key, file_key)
 }
 
-pub(crate) fn unwrap(format: Format, wrap_key: &[u8; 32], wrapped: &[u8]) -> Option<Zeroizing<[u8; 32]>> {
+/// An unwrapped file key, in a heap allocation of its own. Moving it moves only
+/// the pointer, so the key is never copied into a buffer that is freed without
+/// being wiped, as a `Zeroizing` value moved out of a `Vec` would be; the one
+/// copy is wiped when it is dropped.
+pub(crate) type FileKey = Box<Zeroizing<[u8; 32]>>;
+
+pub(crate) fn unwrap(format: Format, wrap_key: &[u8; 32], wrapped: &[u8]) -> Option<FileKey> {
     let plain = open_once(wrap_key, format.labels().file_key, wrapped)?;
     if plain.len() != 32 {
         return None;
     }
-    let mut key = Zeroizing::new([0u8; 32]);
+    // Allocated as zeros and filled in place, so the key is written only there.
+    let mut key = Box::new(Zeroizing::new([0u8; 32]));
     key.copy_from_slice(&plain);
     Some(key)
 }
@@ -105,7 +112,7 @@ pub(crate) fn make_stanza(recipient: &PublicKey, file_key: &[u8; 32]) -> Result<
 
 /// Try one stanza with a secret key. `None` if the stanza is malformed or is not
 /// for this key; the caller moves on to the next one (section 8, step 2).
-pub(crate) fn open_stanza(format: Format, secret: &SecretKey, stanza: &[u8]) -> Option<Zeroizing<[u8; 32]>> {
+pub(crate) fn open_stanza(format: Format, secret: &SecretKey, stanza: &[u8]) -> Option<FileKey> {
     let keys = secret.exchange(format);
     let (ephemeral_public, rest) = stanza.split_at(EC_PK);
     let (kem_ct, rest) = rest.split_at(KEM_CT);
