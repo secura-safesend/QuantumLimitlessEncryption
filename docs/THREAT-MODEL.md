@@ -16,7 +16,7 @@ drive, an email, a USB stick, a network.
 | Confidentiality | Without a recipient's secret key (or the password), the file reveals nothing about its content except its length. |
 | Integrity | Any change to the file by someone who cannot decrypt it, including truncation, reordering or appended data, makes decryption fail. |
 | Harvest-now, decrypt-later resistance | A file recorded today stays confidential against a future quantum computer, as long as ML-KEM-1024 holds (version 1), or as long as **either** ML-KEM-1024 **or** FrodoKEM-1344 holds (version 2). FrodoKEM rests on unstructured lattices, which the November 2026 quantum result on structured lattices does not reach (2.11, R-46). |
-| Hedged key exchange | Confidentiality holds if **any one** of the key exchanges is unbroken: ML-KEM-1024 or P-384 ECDH in version 1; ML-KEM-1024, FrodoKEM-1344 or P-384 ECDH in version 2 ([`COMBINER.md`](COMBINER.md)). |
+| Hedged key exchange | Confidentiality holds if **any one** of the key exchanges is unbroken: ML-KEM-1024 or P-384 ECDH in version 1; ML-KEM-1024, FrodoKEM-1344 or P-384 ECDH in version 2. This rests on properties of HKDF-SHA-384 (assumption 3) and on an argument that has not been proven ([`COMBINER.md`](COMBINER.md)). |
 | Key commitment | A file cannot be crafted to decrypt to different contents under different keys (R-20). |
 | Sender authentication (signed files) | If the sender signs and the reader names the sender's signing key, the content was signed by that key, for this exact file. Another recipient of the file cannot alter it or pass it on as if it were addressed to someone else (R-41, R-42). In version 2, a forgery needs both ML-DSA-87 and ECDSA P-384 broken (R-47). |
 | No silent downgrade | Nothing is negotiated, and a file's version is its first four bytes (R-22). A reader that names a version 2 signing key rejects every version 1 file, so a forged version 1 signature cannot stand in for a version 2 one; each version's keys are derived from the seed separately. |
@@ -62,8 +62,12 @@ QLE's guarantees hold only if all of these are true:
 2. At least one of the file's key exchanges is secure (ML-KEM-1024 or P-384 ECDH; in
    version 2 also FrodoKEM-1344), **or** a pre-shared key is used, was generated
    randomly and stays secret (R-01, R-38).
-3. AES-256-GCM, HMAC-SHA-384, HKDF-SHA-384 and SHA-384 are secure. For signatures,
-   ML-DSA-87 is secure, or in version 2 either ML-DSA-87 or ECDSA P-384 is.
+3. AES-256-GCM, HMAC-SHA-384, HKDF-SHA-384 and SHA-384 are secure. For the key
+   combiner this means specific properties: HKDF-SHA-384 behaves like a random oracle
+   (needed if only P-384 holds) and is a split-key pseudorandom function (if only a
+   lattice KEM holds), and HMAC-SHA-384 is a pseudorandom function (for the pre-shared
+   key) ([`COMBINER.md`](COMBINER.md)). For signatures, ML-DSA-87 is secure, or in
+   version 2 either ML-DSA-87 or ECDSA P-384 is.
 4. The implementation and its libraries are correct and constant-time.
 5. The recipient's public key really belongs to the intended recipient. QLE has no
    public-key infrastructure; you must obtain keys through a channel you trust, for

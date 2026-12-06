@@ -45,8 +45,9 @@ ciphertexts and the full recipient public key (R-13).
 The overall shape (a random file key wrapped per recipient, a header MAC, and a payload
 of independently authenticated chunks with the chunk index and a final flag in the
 nonce) follows [age](https://age-encryption.org/v1) and the STREAM construction of
-Hoang, Reyhanitabar, Rogaway and Vizár. The key combiner follows the "hash everything"
-combiners of Giacon, Heuer and Poettering and of NIST SP 800-227; the composite
+Hoang, Reyhanitabar, Rogaway and Vizár. The key combiner hashes every shared secret and
+ciphertext, like the combiners of Giacon, Heuer and Poettering and of NIST SP 800-227,
+and also the recipient's whole public key; the composite
 signature follows the approach of [RFC 10073](https://www.rfc-editor.org/rfc/rfc10073)
 (both components sign one message that names the composite). [`COMBINER.md`](COMBINER.md) gives the security argument for
 the combiner and its limits.
@@ -124,6 +125,11 @@ d_sig       = Scalar(HKDF(seed, empty, "QLE2 keygen ECDSA P-384", 56))      # EC
 - The ML-KEM-1024 key pair is `ML-KEM.KeyGen_internal(d = kem_seed[0..32], z = kem_seed[32..64])`.
 - The FrodoKEM-1344-SHAKE key pair is `FrodoKEM.KeyGen` with its randomness input
   `s || seedSE || z` set to `frodo_seed`, in that order: 32, 64 and 16 bytes.
+- The label `QLE2 keygen FrodoKEM-1344-SHAKE` is 31 bytes, so `info || 0x01` is as long
+  as the seed. This is the one HKDF call in QLE that does not meet the CFRG drafts'
+  length condition for HKDF's inputs. That condition matters where HKDF must act like a
+  random oracle; key derivation needs only its pseudorandomness
+  ([`COMBINER.md`](COMBINER.md) sections 3.5 and 5).
 - The ML-DSA-87 key pair is `ML-DSA.KeyGen_internal(xi)`.
 - The ECDSA key pair has private scalar `d_sig`.
 
@@ -230,8 +236,9 @@ NIST-approved scheme thus comes first, as in SP 800-56C's hybrid form `Z' = Z ||
 ECDH and ML-KEM are in the order RFC 10024 uses, and FrodoKEM, which is not
 NIST-approved, comes last. The label names the components and their order, as
 SP 800-227 recommends. The transcript binds every ciphertext and the whole recipient
-public key, so the wrap key is secure if any one of the three components is (R-13,
-[`COMBINER.md`](COMBINER.md)).
+public key. The intent is that the wrap key is secure if any one of the three
+components is, given suitable properties of HKDF-SHA-384; [`COMBINER.md`](COMBINER.md)
+sets out that argument, which is not a proof (R-13).
 
 ### 5.2 Password wrap key
 
@@ -444,7 +451,9 @@ Limits a user needs to know:
 ## 10. Security properties and limits
 
 - Confidentiality holds if **any one** of P-384 ECDH, ML-KEM-1024 and FrodoKEM-1344
-  holds, or if a pre-shared key is used and stays secret. Against a quantum computer,
+  holds, or if a pre-shared key is used and stays secret, provided HKDF-SHA-384 and
+  HMAC-SHA-384 have the properties [`COMBINER.md`](COMBINER.md) assumes; that argument
+  has not been proven. Against a quantum computer,
   if either ML-KEM-1024 or FrodoKEM-1344 holds. FrodoKEM-1344 targets NIST category 5.
 - Signatures: a forger must break both ML-DSA-87 and ECDSA P-384 (until a quantum
   computer breaks ECDSA, after which ML-DSA-87 alone).

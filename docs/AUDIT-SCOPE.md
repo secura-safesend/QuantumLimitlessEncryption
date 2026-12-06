@@ -51,7 +51,7 @@ As stated in [`THREAT-MODEL.md`](THREAT-MODEL.md) and section 10 of the specific
 |---|---|
 | Confidentiality | Without a recipient's secret key, or the password, a file reveals nothing about its content except its length. |
 | Integrity | Any change by someone who cannot decrypt the file, including truncation, reordering or appended data, makes decryption fail. |
-| Hedged key exchange | Confidentiality holds if any one key exchange is unbroken: ML-KEM-1024 or P-384 ECDH in version 1; ML-KEM-1024, FrodoKEM-1344 or P-384 ECDH in version 2. It also holds if a pre-shared key is used and stays secret. |
+| Hedged key exchange | Confidentiality holds if any one key exchange is unbroken: ML-KEM-1024 or P-384 ECDH in version 1; ML-KEM-1024, FrodoKEM-1344 or P-384 ECDH in version 2. It also holds if a pre-shared key is used and stays secret. Both rest on properties of HKDF-SHA-384 and HMAC-SHA-384 that [`COMBINER.md`](COMBINER.md) sets out, in an argument that has not been proven. |
 | Harvest now, decrypt later | Against a future quantum computer, a file stays confidential while ML-KEM-1024 holds (version 1), or while either ML-KEM-1024 or FrodoKEM-1344 holds (version 2). |
 | Key commitment | A file cannot be crafted to decrypt to different contents under different keys (R-20). |
 | Sender authentication | If a file is signed and the reader names the sender's signing key, the content was signed by that key, for this exact file. Another recipient cannot alter it or pass it on as if it were addressed to someone else (R-41, R-42). In version 2 a forgery needs both ML-DSA-87 and ECDSA P-384 broken (R-47). |
@@ -141,8 +141,11 @@ key (SPEC.md 5.1).
 It has no published proof. [`COMBINER.md`](COMBINER.md) sets out the project's argument,
 which is not a formal proof and has not been reviewed independently (3.2). For version 1,
 the December review found it close to ETSI's CatKDF parameter set
-HKDFwSHA384_P384_ML-KEM-1024, differing in its empty salt and in a context without length
-prefixes, so that no existing proof or certification carries over.
+HKDFwSHA384_P384_ML-KEM-1024. The differences go beyond QLE's empty salt and its context
+without length prefixes: CatKDF uses its label as the salt, hashes the public keys and
+ciphertexts with length prefixes, puts the pre-shared key into the keying material and
+combines only pairs ([`COMBINER.md`](COMBINER.md) section 6). No existing proof or
+certification carries over.
 
 **Where.** Sections 5.1 to 5.4 and 9 of SPEC.md and SPEC-V1.md; `recipient_wrap_key`,
 `make_stanza`, `open_stanza`, `wrap` and `unwrap` in `rust/src/wrap.rs`; `file_keys` and
@@ -583,9 +586,10 @@ For each, please say whether it was examined, what was found, and how confident 
 2. Is HKDF-SHA-384 with an empty salt, the secrets concatenated as ECDH, ML-KEM, FrodoKEM,
    and SHA-384 of the ciphertexts and the recipient key in `info`, a sound instantiation,
    given that every field has a fixed length and none has a length prefix? Does the
-   condition the CFRG drafts set for HKDF, that the input keying material can never equal
-   `info ‖ 0x01`, hold (80 against 68 bytes in version 1, 112 against 106 in version 2),
-   and is it sufficient?
+   condition the CFRG drafts set for HKDF hold, that the input keying material differ in
+   length from `info ‖ 0x01` and from `info` plus one HMAC output and a byte (80 bytes
+   against 68 and 116 in version 1, 112 against 106 and 154 in version 2), and is it
+   sufficient?
 3. Is the zero-nonce AES-256-GCM wrap of the file key safe with many recipients, and is a
    file key-committing as R-20 claims, including when a malicious sender makes different
    stanzas unwrap to different file keys?

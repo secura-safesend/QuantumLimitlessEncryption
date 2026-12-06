@@ -155,7 +155,7 @@ dependency.
 |---|---|
 | [`docs/SPEC.md`](docs/SPEC.md) | The exact format and key schedule of version 2 |
 | [`docs/SPEC-V1.md`](docs/SPEC-V1.md) | Version 1, frozen |
-| [`docs/COMBINER.md`](docs/COMBINER.md) | Why combining the key exchanges this way is sound, and what is not proven |
+| [`docs/COMBINER.md`](docs/COMBINER.md) | The argument for combining the key exchanges this way, and what it does not establish |
 | [`docs/MIGRATION.md`](docs/MIGRATION.md) | Moving from version 1 to version 2 |
 | [`docs/IMPLEMENTING.md`](docs/IMPLEMENTING.md) | Step-by-step guide and checklist for your own implementation |
 | [`docs/VERIFY.md`](docs/VERIFY.md) | How to check every claim from this repository |

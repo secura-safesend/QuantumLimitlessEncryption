@@ -77,7 +77,7 @@ file has an ML-DSA-87 signature, as above.
 A version 2 file encrypted to keys derives each recipient's wrap key from three shared
 secrets: P-384 ECDH, ML-KEM-1024 and FrodoKEM-1344 ([`SPEC.md`](SPEC.md) section 5.1).
 The combiner hashes all three and binds every ciphertext and the recipient's whole
-public key, so the wrap key is secure if any one of the three is (R-13). Against an
+public key, so that the wrap key stays secure if any one of the three does (R-13). Against an
 attacker who can break P-384 ECDH, the file stays confidential as long as ML-KEM-1024
 or FrodoKEM-1344 holds, or a pre-shared key was used and stays secret (SPEC.md
 section 5.4, R-38).
@@ -195,7 +195,7 @@ qle reencrypt -k me.key -R me.pub --new-psk-file archive.psk archive.qle archive
 ```
 
 The new file stays confidential as long as any one of ML-KEM-1024, FrodoKEM-1344 and the
-pre-shared key holds. Without `archive.psk` it cannot be opened: keep the key as
+pre-shared key holds, on the argument in `docs/COMBINER.md`, which has not been proven. Without `archive.psk` it cannot be opened: keep the key as
 carefully as your key file, back it up, and store it apart from the encrypted files. One
 pre-shared key can serve many files.
 

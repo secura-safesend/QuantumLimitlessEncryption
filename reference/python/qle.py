@@ -605,8 +605,9 @@ def _encrypt_v1(plaintext, recipients, password, psk, iterations, signer) -> byt
 
 # ---- Encrypt (SPEC section 7): version 2 ----------------------------------------
 def make_stanza2(recipient_pub: bytes, file_key: bytes) -> bytes:
-    """SPEC 5.1: a fresh ephemeral key and a fresh encapsulation with each KEM,
-    all from the operating system's generator (R-11)."""
+    """SPEC 5.1: a fresh ephemeral key and a fresh encapsulation with each KEM.
+    The ephemeral scalar and FrodoKEM's inputs come from the operating system's
+    generator; the library draws ML-KEM's message m, as SPEC 5.1 allows (R-11)."""
     ec_pk, kem_pk, frodo_pk = parse_public2(recipient_pub)
     eph = ec.derive_private_key(scalar(os.urandom(56)), ec.SECP384R1())
     eph_pk = ec_public_bytes(eph.public_key())

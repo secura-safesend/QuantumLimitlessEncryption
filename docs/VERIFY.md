@@ -93,7 +93,7 @@ committed one (section 5).
 |---|---|
 | Exact byte format and key schedule | [`SPEC.md`](SPEC.md) (version 2), [`SPEC-V1.md`](SPEC-V1.md) (version 1) |
 | The code does what the spec says | `reference/python/qle.py` (about 900 lines for both versions, sections cited) |
-| Why the three-way key combiner is sound | [`COMBINER.md`](COMBINER.md) |
+| The argument for the key combiner, and what it does not establish | [`COMBINER.md`](COMBINER.md) |
 | Known weaknesses, the rule for each, and what enforces it today | [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) |
 | What is and is not protected | [`THREAT-MODEL.md`](THREAT-MODEL.md) |
 | What the code depends on | [`DEPENDENCIES.md`](DEPENDENCIES.md) |
@@ -225,9 +225,10 @@ server function. [`DEPENDENCIES.md`](DEPENDENCIES.md) says what each dependency 
 
 - **No external audit.** Nobody independent has reviewed the design or the code.
   [`AUDIT-SCOPE.md`](AUDIT-SCOPE.md) sets out what an audit should cover.
-- **No security proof.** [`COMBINER.md`](COMBINER.md) argues the combiner's security
-  from published results, but no proof of QLE as a whole has been written or checked,
-  and nothing is formally verified.
+- **No security proof.** [`COMBINER.md`](COMBINER.md) argues the combiner's security,
+  building on published results and marking the steps that are its own; no proof of
+  the combiner or of QLE as a whole has been written or checked, and nothing is
+  formally verified.
 - **Timing is checked on one platform.** The constant-time harness covers x86-64 with
   one compiler version. aarch64, WebAssembly and other compilers are not checked, and
   Valgrind sees branches and memory addresses, not how long each instruction takes.
