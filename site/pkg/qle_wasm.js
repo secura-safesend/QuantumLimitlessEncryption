@@ -1,5 +1,6 @@
 /**
- * A decrypted file. `signer` is the fingerprint of the key that signed it, if any.
+ * A decrypted file. `signer` is the fingerprint of the key that signed it, if
+ * any; `version` is the file's format version.
  */
 export class Opened {
     static __wrap(ptr) {
@@ -40,6 +41,13 @@ export class Opened {
         return v1;
     }
     /**
+     * @returns {number}
+     */
+    get version() {
+        const ret = wasm.__wbg_get_opened_version(this.__wbg_ptr);
+        return ret;
+    }
+    /**
      * @param {Uint8Array | number[]} arg0
      */
     set data(arg0) {
@@ -54,6 +62,12 @@ export class Opened {
         var ptr0 = isLikeNone(arg0) ? 0 : passStringToWasm0(arg0, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         var len0 = WASM_VECTOR_LEN;
         wasm.__wbg_set_opened_signer(this.__wbg_ptr, ptr0, len0);
+    }
+    /**
+     * @param {number} arg0
+     */
+    set version(arg0) {
+        wasm.__wbg_set_opened_version(this.__wbg_ptr, arg0);
     }
 }
 if (Symbol.dispose) Opened.prototype[Symbol.dispose] = Opened.prototype.free;
@@ -107,7 +121,8 @@ export function decrypt_with_secret(data, secret_text) {
 }
 
 /**
- * Encrypt to one public key. If `signer_secret_text` is given, the file is signed.
+ * Encrypt to one public key. The key's version (`QLE1PUB_` or `QLE2PUB_`) sets
+ * the file's. If `signer_secret_text` is given, the file is signed.
  * @param {Uint8Array | number[]} data
  * @param {string} public_text
  * @param {string | null} [signer_secret_text]
@@ -138,13 +153,14 @@ export function encrypt_to_recipient(data, public_text, signer_secret_text) {
 }
 
 /**
+ * Encrypt with a password, as a version 2 file (Argon2id, 256 MiB). This does
+ * not judge the password: the website first checks it with the policy module
+ * (`wasm/policy`), which applies the command-line tool's floor.
  * @param {Uint8Array | number[]} data
  * @param {string} password
- * @param {number} iterations
  * @returns {Uint8Array}
  */
-export function encrypt_with_password(data, password, iterations) {
-    const val3 = +iterations;
+export function encrypt_with_password(data, password) {
     let ptr0, len0, ptr1, len1;
     try {
         ptr0 = passArray8ToWasm0(data, wasm.__wbindgen_malloc);
@@ -156,17 +172,18 @@ export function encrypt_with_password(data, password, iterations) {
         if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
         throw e;
     }
-    const ret = wasm.encrypt_with_password(ptr0, len0, ptr1, len1, val3);
+    const ret = wasm.encrypt_with_password(ptr0, len0, ptr1, len1);
     if (ret[3]) {
         throw takeFromExternrefTable0(ret[2]);
     }
-    var v4 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    var v3 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-    return v4;
+    return v3;
 }
 
 /**
- * Generate a key pair. Returns `[secret_text, public_text]`.
+ * Generate a key pair. Returns `[secret_text, public_text]`; the public key is
+ * a version 2 key.
  * @returns {string[]}
  */
 export function generate_keypair() {
@@ -180,16 +197,7 @@ export function generate_keypair() {
 }
 
 /**
- * Smallest PBKDF2 iteration count the format allows.
- * @returns {number}
- */
-export function min_iterations() {
-    const ret = wasm.min_iterations();
-    return ret >>> 0;
-}
-
-/**
- * The public key text for a secret key text.
+ * The version 2 public key text for a secret key text.
  * @param {string} secret_text
  * @returns {string}
  */
@@ -215,7 +223,7 @@ export function public_from_secret(secret_text) {
 }
 
 /**
- * `[signing_public_text, fingerprint]` for a secret key text.
+ * `[signing_public_text, fingerprint]` of the version 2 signing key for a secret key text.
  * @param {string} secret_text
  * @returns {string[]}
  */

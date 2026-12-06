@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>QLE — Quantum Limitless Encryption</title>
-<meta name="description" content="QLE is an experimental, unaudited post-quantum encryption format that uses only NIST-standardised algorithms. Try it in your browser, verify it yourself, and take the decryption challenge.">
+<meta name="description" content="QLE is an experimental, unaudited post-quantum encryption format built from standardised, well-studied algorithms. Try it in your browser, verify it yourself, and take the decryption challenge.">
 <meta property="og:title" content="QLE — Quantum Limitless Encryption">
 <meta property="og:description" content="An open post-quantum encryption format with a public specification, two implementations and test vectors. Experimental and unaudited.">
 <meta property="og:type" content="website">
@@ -22,8 +22,9 @@
     <a href="https://github.com/secura-safesend/QuantumLimitlessEncryption">GitHub</a>
   </nav>
   <h1>Quantum Limitless Encryption</h1>
-  <p class="lede">An open, post-quantum encryption format for files and messages. It uses only
-  NIST-standardised algorithms, combined in a design of its own, with a public specification,
+  <p class="lede">An open, post-quantum encryption format for files and messages. It combines
+  standardised, well-studied algorithms (two post-quantum key exchanges built on different
+  mathematical problems, and a classical one) in a design of its own, with a public specification,
   two implementations and test vectors anyone can run.</p>
   <p class="warning"><strong>Experimental and unaudited.</strong> QLE has not been independently
   reviewed, and almost all of it was written by an AI assistant under human direction. Do not use it
@@ -46,26 +47,26 @@
 </section>
 <section id="design">
   <h2>What is inside</h2>
-  <p>QLE does not invent ciphers. It combines well-studied ones into a single design with no algorithm choices to get wrong.</p>
+  <p>QLE does not invent ciphers. It combines well-studied ones into a single design with no algorithm choices to get wrong. This is format version 2, which the tools write by default; they still read version 1.</p>
   <div class="table-wrap"><table>
     <thead><tr><th scope="col">Layer</th><th scope="col">Algorithm</th><th scope="col">Standard</th></tr></thead>
     <tbody>
-      <tr><td>Key exchange</td><td>ML-KEM-1024 and ECDH P-384</td><td>FIPS 203, SP 800-56A</td></tr>
-      <tr><td>Combining the two</td><td>HKDF-SHA-384 over both secrets and ciphertexts</td><td>QLE-specific; no published proof</td></tr>
+      <tr><td>Key exchange</td><td>ML-KEM-1024, FrodoKEM-1344 and ECDH P-384, all three for every recipient</td><td>FIPS 203; ISO/IEC 18033-2 Amd 2; SP 800-56A</td></tr>
+      <tr><td>Combining the three</td><td>HKDF-SHA-384 over all three secrets and ciphertexts</td><td>QLE-specific; argued in the documentation, no published proof</td></tr>
       <tr><td>Encryption</td><td>AES-256-GCM in 64 KiB chunks</td><td>FIPS 197, SP 800-38D</td></tr>
       <tr><td>Key derivation, header MAC</td><td>HKDF and HMAC with SHA-384</td><td>SP 800-56C, FIPS 198-1</td></tr>
-      <tr><td>Password mode</td><td>PBKDF2-HMAC-SHA-512</td><td>SP 800-132</td></tr>
-      <tr><td>Sender signature (optional)</td><td>ML-DSA-87 over the header and content, then encrypted</td><td>FIPS 204; binding to the file is QLE-specific</td></tr>
+      <tr><td>Password mode</td><td>Argon2id, 256 MiB to 2 GiB of memory</td><td>RFC 9106</td></tr>
+      <tr><td>Sender signature (optional)</td><td>ML-DSA-87 and ECDSA P-384, both required, over the header and content, then encrypted</td><td>FIPS 204, FIPS 186-5; binding to the file is QLE-specific</td></tr>
       <tr><td>Optional</td><td>Pre-shared key mixed into key derivation</td><td>—</td></tr>
     </tbody>
   </table></div>
   <div class="cards">
-    <article><h3>Two locks, not one</h3><p>The key exchange is built to hold unless both the post-quantum algorithm and the classical one are broken. How QLE combines the two has no published proof yet.</p></article>
+    <article><h3>Three locks, not one</h3><p>The key exchange is built to hold unless all three of its algorithms are broken: two post-quantum ones resting on different problems, and a classical one. How QLE combines them has no published proof yet.</p></article>
     <article><h3>Tamper-evident</h3><p>Nobody who cannot decrypt a file can change, cut, reorder or extend it without decryption failing. Someone who can decrypt it can always write a different file; only a signature checked against a sender you name tells you who wrote what you received.</p></article>
     <article><h3>One suite</h3><p>Nothing is negotiated, so there is no weaker mode to be downgraded to.</p></article>
     <article><h3>Signed, privately</h3><p>A sender can sign a file. The signature is tied to that exact file and its recipients, and only people who can read the file can see who signed it.</p></article>
   </div>
-  <p class="note">ML-KEM-1024, ML-DSA-87, AES-256 and SHA-384/512 are drawn from the NSA's CNSA 2.0 list; P-384 and PBKDF2 are NIST-approved but not on it. The way QLE combines them is its own and is not a NIST-approved scheme. QLE is not FIPS validated and is not endorsed by the NSA or any government body.</p>
+  <p class="note">ML-KEM-1024, ML-DSA-87, AES-256 and SHA-384 are drawn from the NSA's CNSA 2.0 list. P-384 is NIST-approved but not on it. FrodoKEM and Argon2id are not NIST standards; Germany's BSI recommends both. The way QLE combines them is its own and is not a NIST-approved scheme. QLE is not FIPS validated and is not endorsed by the NSA or any government body.</p>
 </section>
 
 <section id="demo">
@@ -84,7 +85,7 @@
       <button type="button" id="generate" class="button">Generate a key pair</button>
       <span id="key-status" class="status" role="status"></span>
       <label for="public-key">Public key (share this)</label>
-      <textarea id="public-key" rows="3" spellcheck="false" placeholder="QLE1PUB_…"></textarea>
+      <textarea id="public-key" rows="3" spellcheck="false" placeholder="QLE2PUB_…"></textarea>
       <label for="secret-key">Secret key (never share this)</label>
       <div class="row">
         <input id="secret-key" type="password" spellcheck="false" autocomplete="off" placeholder="QLE1SEC_…">
@@ -95,8 +96,12 @@
 
     <div id="password-fields" hidden>
       <label for="password">Password</label>
-      <input id="password" type="password" autocomplete="off" placeholder="at least 12 characters">
-      <p class="note">This demo runs 600,000 rounds of PBKDF2, the minimum the format allows, so it takes a moment. The command-line tool defaults to 1,000,000.</p>
+      <div class="row">
+        <input id="password" type="password" autocomplete="off" placeholder="at least 12 characters, hard to guess">
+        <button type="button" id="suggest" class="button small">Suggest a passphrase</button>
+      </div>
+      <p id="password-status" class="status" role="status"></p>
+      <p class="note">A new password must be at least 12 characters and hard to guess, by the same check as the command-line tool. This demo stretches it with Argon2id using 256 MiB of memory, the least the format allows, so that phones can run it; it takes a few seconds. The command-line tool uses 1 GiB. Suggested passphrases are drawn from the <a href="https://www.eff.org/dice">EFF Large Wordlist</a> (<a href="https://creativecommons.org/licenses/by/3.0/us/">CC BY 3.0 US</a>).</p>
     </div>
 
     <h3>1. Encrypt</h3>
@@ -155,7 +160,7 @@
     <article>
       <span class="tag hard">Level 3 · full strength</span>
       <h3>QLE itself</h3>
-      <p>A message and an image, encrypted to a public key exactly as the specification says. The secret key is not in the repository or on this server.</p>
+      <p>A message and an image, encrypted to a public key exactly as version 1 of the specification says. The secret key is not in the repository or on this server.</p>
       <p><a href="challenge/level3-message.qle">message.qle</a> · <a href="challenge/level3-image.qle">image.qle</a> · <a href="challenge/level3-public-key.txt">public key</a></p>
     </article>
   </div>
@@ -205,7 +210,7 @@ python3 reference/python/interop_test.py rust/target/release/qle</pre>
     <li>An unsigned file proves nothing about who sent it. A signed file proves which key signed it; knowing whose key that is remains up to you.</li>
     <li>It does not hide a file's size or how many recipients it has.</li>
     <li>A stolen secret key decrypts every file ever sent to it.</li>
-    <li>Password mode uses PBKDF2, which resists guessing less well than newer password hashes. Prefer keys.</li>
+    <li>A password protects a file only as well as the password itself: Argon2id makes each guess slow and memory-hungry, not impossible. Prefer keys.</li>
   </ul>
 </section>
 </main>

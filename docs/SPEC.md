@@ -1,10 +1,11 @@
-# QLE version 1 — specification (draft)
+# QLE version 2 — specification (draft)
 
 **Status: draft. Experimental and unaudited.** The format may still change before it is
 declared stable; any change after that point gets a new magic value.
 
 The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
-Rule numbers such as R-20 refer to [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md).
+Rule numbers such as R-20 refer to [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md). Version 1 is
+specified in [`SPEC-V1.md`](SPEC-V1.md); section 12 says how the two versions relate.
 
 ## 1. Overview
 
@@ -16,107 +17,151 @@ QLE encrypts a byte string (a file or message) either to one or more **recipient
 3. A **header MAC** keyed from the file key authenticates the whole header.
 4. The payload is encrypted in 64 KiB chunks under a **payload key** derived from the
    file key and the header MAC.
-
 5. Optionally, the sender **signs** the file. The signature covers the header and the
    content, and is itself encrypted, so only those who can read the file can see who
    signed it (section 9).
 
-QLE v1 provides confidentiality and integrity, and sender authentication when the file
+QLE v2 provides confidentiality and integrity, and sender authentication when the file
 is signed. An unsigned file says nothing about who made it.
+
+### What changed from version 1
+
+Version 2 keeps the shape of version 1 (the same chunked payload, header MAC, key
+commitment and encrypted signature block) and changes three components, each to
+remove a dependence on a single mathematical assumption:
+
+| Component | Version 1 | Version 2 | Why |
+|---|---|---|---|
+| Recipient key exchange | P-384 ECDH + ML-KEM-1024 | P-384 ECDH + ML-KEM-1024 + FrodoKEM-1344-SHAKE | ML-KEM rests on structured (module) lattices. FrodoKEM rests on unstructured lattices, which the 2026 structured-lattice results do not reach (R-46) |
+| Password stretching | PBKDF2-HMAC-SHA-512 | Argon2id, at least 256 MiB | PBKDF2 is not memory-hard; graphics cards and custom chips guess quickly (R-25) |
+| Sender signature | ML-DSA-87 | ML-DSA-87 **and** ECDSA P-384, both required | A forger must break both a lattice and an elliptic-curve scheme (R-47) |
+
+The combiner now names the algorithm suite in its label and binds all three
+ciphertexts and the full recipient public key (R-13).
 
 ### Prior art
 
 The overall shape (a random file key wrapped per recipient, a header MAC, and a payload
 of independently authenticated chunks with the chunk index and a final flag in the
 nonce) follows [age](https://age-encryption.org/v1) and the STREAM construction of
-Hoang, Reyhanitabar, Rogaway and Vizár. QLE differs in its algorithm set, its hybrid
-combiner, its optional pre-shared key, its binary header and its signature (section 9).
-Signing content together with the encryption header, and encrypting the signature, are
-known techniques from the signcryption literature and from formats such as Saltpack;
-section 9 states which ones QLE uses.
+Hoang, Reyhanitabar, Rogaway and Vizár. The key combiner follows the "hash everything"
+combiners of Giacon, Heuer and Poettering and of NIST SP 800-227; the composite
+signature follows the approach of RFC 10073 (both components sign one message that
+names the composite). [`COMBINER.md`](COMBINER.md) gives the security argument for
+the combiner and its limits.
 
 ### Standards status
 
-Every primitive in section 2 is a NIST standard. The way they are combined here is
-QLE's own and is **not** a NIST-approved scheme. In particular the fixed-nonce key wrap
-(5.3 and 9), the counter nonces (6) and the derivation of key pairs from a seed (3) have not
-been assessed against FIPS 140-3 requirements. QLE makes no compliance claim.
+Every primitive except FrodoKEM and Argon2id is a NIST standard. FrodoKEM is
+standardised in ISO/IEC 18033-2:2006/Amd 2:2026 and recommended by Germany's BSI;
+Argon2id is RFC 9106 and recommended by BSI. The way the primitives are combined is
+QLE's own and is **not** a NIST-approved scheme. NIST allows a hybrid key-establishment
+scheme to include an unapproved component as long as one input comes from an approved
+scheme, but QLE makes no compliance claim (see SPEC-V1 for the version built only from
+NIST-approved algorithms).
 
 ## 2. Algorithms and constants
 
 | Purpose | Algorithm | Reference |
 |---|---|---|
-| Post-quantum KEM | ML-KEM-1024 | FIPS 203 |
+| Post-quantum KEM, module lattice | ML-KEM-1024 | FIPS 203 |
+| Post-quantum KEM, unstructured lattice | FrodoKEM-1344-SHAKE, the standard (salted) variant, not eFrodoKEM | ISO/IEC 18033-2:2006/Amd 2:2026, clause 14 |
 | Classical key agreement | ECDH on P-384, shared secret = x-coordinate (48 bytes) | SP 800-56A |
 | Encryption | AES-256-GCM, 96-bit nonce, 128-bit tag | FIPS 197, SP 800-38D |
 | Key derivation | HKDF-SHA-384 | RFC 5869, SP 800-56C |
 | Header MAC | HMAC-SHA-384 | FIPS 198-1 |
-| Password stretching | PBKDF2-HMAC-SHA-512 | SP 800-132 |
+| Password stretching | Argon2id, version 0x13 | RFC 9106 |
 | Hash | SHA-384 | FIPS 180-4 |
-| Sender signature (optional) | ML-DSA-87, hedged, context string `QLE1` | FIPS 204 |
+| Sender signature (optional) | Composite: ML-DSA-87 (hedged, context string `QLE2`) and ECDSA on P-384 with SHA-384 | FIPS 204, FIPS 186-5 |
 
 There is exactly one algorithm set. Nothing is negotiated (R-22).
 
 | Constant | Value |
 |---|---|
-| Magic | ASCII `QLE1` (`51 4C 45 31`) |
+| Magic | ASCII `QLE2` (`51 4C 45 32`) |
 | Chunk size | 65536 plaintext bytes |
 | Maximum chunks | 2^32 |
+| Maximum plaintext | 2^48 bytes (2^32 chunks of 65536 bytes) |
 | Maximum recipients | 1024 |
-| PBKDF2 iterations | minimum 600,000; default 1,000,000; maximum 10,000,000 |
+| Argon2id memory | 256 to 2048 MiB, in whole MiB; default 1024 |
+| Argon2id passes | 1 to 4; default 3 |
+| Argon2id lanes | 4 (fixed) |
+| Argon2id salt | 16 bytes |
 | Password | 1 to 128 bytes, none of them zero (`0x00`) |
 | Pre-shared key | exactly 32 uniformly random bytes; never all zero |
-| Maximum plaintext | 2^48 bytes (2^32 chunks of 65536 bytes) |
-| Signing public key | 2592 bytes |
-| Signature | 4627 bytes |
-| Signature block | 7235 bytes (2592 + 4627 + 16) |
+| Public key | 23185 bytes (97 + 1568 + 21520) |
+| Stanza | 23409 bytes (97 + 1568 + 21696 + 48) |
+| Signing public key | 2689 bytes (2592 + 97) |
+| Signature | 4723 bytes (4627 + 96) |
+| Signature block | 7428 bytes (2689 + 4723 + 16) |
 
-All integers, including the chunk index in section 6, are big-endian. `||` is concatenation. Labels are ASCII without a
-terminator. `HKDF(ikm, salt, info, L)` is HKDF-Extract then HKDF-Expand with SHA-384; an
-empty salt means 48 zero bytes, as in RFC 5869.
+All integers, including the chunk index in section 6, are big-endian. `||` is
+concatenation. Labels are ASCII without a terminator. `HKDF(ikm, salt, info, L)` is
+HKDF-Extract then HKDF-Expand with SHA-384; an empty salt means 48 zero bytes, as in
+RFC 5869. `n` is the order of the P-384 group and `OS2IP` reads bytes as a big-endian
+integer. For a 56-byte string `x`, `Scalar(x) = (OS2IP(x) mod (n - 1)) + 1`, a value
+in `[1, n - 1]` whose bias is below 2^-64.
+
+Every label used in version 2 is listed in section 11. All of them start with `QLE2`,
+and none is used in version 1.
 
 ## 3. Keys
 
-A **secret key** is a 32-byte uniformly random seed. Everything else is derived:
+A **secret key** is a 32-byte uniformly random seed, the same as in version 1, with the
+same text form (`QLE1SEC_…`, see below). One seed gives both a version 1 and a version 2
+key pair; the version 2 keys are derived under their own labels, so the two versions
+share no key:
 
 ```
-okm        = HKDF(ikm = seed, salt = empty, info = "QLE1 keygen", L = 120)
-d          = (OS2IP(okm[0..56]) mod (n - 1)) + 1        # P-384 private scalar
-kem_seed   = okm[56..120]                               # FIPS 203 seed (d || z)
-sig_seed   = HKDF(ikm = seed, salt = empty, info = "QLE1 signing keygen", L = 32)
+d_kex       = Scalar(HKDF(seed, empty, "QLE2 keygen P-384", 56))             # ECDH private scalar
+kem_seed    = HKDF(seed, empty, "QLE2 keygen ML-KEM-1024", 64)              # FIPS 203 d || z
+frodo_seed  = HKDF(seed, empty, "QLE2 keygen FrodoKEM-1344-SHAKE", 112)     # s (32) || seedSE (64) || z (16)
+xi          = HKDF(seed, empty, "QLE2 keygen ML-DSA-87", 32)                # FIPS 204 seed
+d_sig       = Scalar(HKDF(seed, empty, "QLE2 keygen ECDSA P-384", 56))      # ECDSA private scalar
 ```
 
-`n` is the order of P-384. `OS2IP` reads bytes as a big-endian integer. The ML-KEM-1024
-key pair is `ML-KEM.KeyGen_internal(d = kem_seed[0..32], z = kem_seed[32..64])`.
+- The ML-KEM-1024 key pair is `ML-KEM.KeyGen_internal(d = kem_seed[0..32], z = kem_seed[32..64])`.
+- The FrodoKEM-1344-SHAKE key pair is `Frodo.KeyGen` with its randomness input
+  `s || seedSE || z` set to `frodo_seed`, in that order: 32, 64 and 16 bytes.
+- The ML-DSA-87 key pair is `ML-DSA.KeyGen_internal(xi)`.
+- The ECDSA key pair has private scalar `d_sig`.
 
-The ML-DSA-87 signing key pair is `ML-DSA.KeyGen_internal(xi = sig_seed)`. One seed
-therefore gives both a decryption key and a signing key, under separate labels.
-
-A **public key** is 1665 bytes:
+A **public key** is 23185 bytes:
 
 ```
-public_key = ec_public (97) || kem_public (1568)
+public_key = ec_public (97) || kem_public (1568) || frodo_public (21520)
 ```
 
-- `ec_public` is the P-384 point in uncompressed SEC 1 form: `0x04 || X (48) || Y (48)`.
+- `ec_public` is `d_kex · G` in uncompressed SEC 1 form: `0x04 || X (48) || Y (48)`.
   No other point encoding is valid (R-02a).
 - `kem_public` is the ML-KEM-1024 encapsulation key.
+- `frodo_public` is the FrodoKEM-1344-SHAKE public key.
 
-A **signing public key** is the 2592-byte ML-DSA-87 public key. It is a separate value
-from the public key above: you give people your public key so they can encrypt to you,
-and your signing public key so they can check what you send.
+A **signing public key** is 2689 bytes:
+
+```
+signing_public_key = mldsa_public (2592) || ecdsa_public (97)
+```
+
+`ecdsa_public` is `d_sig · G` in uncompressed SEC 1 form. Like version 1, the public
+key (for encrypting to you) and the signing public key (for checking what you send)
+are separate values.
 
 Text forms use base64url without padding (RFC 4648 section 5):
 
 ```
-QLE1PUB_<base64url(public_key)>
-QLE1SIG_<base64url(signing_public_key)>
+QLE2PUB_<base64url(public_key)>
+QLE2SIG_<base64url(signing_public_key)>
 QLE1SEC_<base64url(seed)>
 ```
 
+The secret key keeps its version 1 prefix because the seed is the same for both
+versions.
+
 The **fingerprint** of a public key or of a signing public key is the first 32 bytes of
 the SHA-384 hash of its binary form, in lowercase hexadecimal. It is for people to
-compare and is not part of the file format.
+compare and is not part of the file format. A version 1 and a version 2 key from the
+same seed have different fingerprints.
 
 The encoding MUST be canonical: only the 64 base64url characters, no `=` padding, no
 whitespace or other characters inside, and zero in the unused trailing bits. Readers
@@ -125,29 +170,32 @@ whole string, and no others: space (`0x20`), tab (`0x09`), line feed (`0x0A`) an
 carriage return (`0x0D`). Readers MUST reject anything else, including other kinds of
 whitespace such as a no-break space.
 
-Implementations MUST validate a public key before use: length, leading `0x04`, point on
-the curve and not the identity (R-02), and the FIPS 203 encapsulation-key check (R-08).
+Implementations MUST validate a public key before use: its length, the P-384 point
+(leading `0x04`, on the curve, not the identity: R-02), and the FIPS 203
+encapsulation-key check (R-08). Every byte string of the right length is a valid
+FrodoKEM public key. A signing public key is validated by its length and by the same
+point checks on `ecdsa_public`.
 
 ## 4. File layout
 
 ```
-file    = header_body || header_mac (48) || payload [|| signature_block (7235)]
+file    = header_body || header_mac (48) || payload [|| signature_block (7428)]
 
 header_body (recipient mode) =
     magic (4) || mode = 0x01 (1) || flags (1) || count (2) || stanza * count
 
 header_body (password mode) =
-    magic (4) || mode = 0x02 (1) || flags (1) || salt (16) || iterations (4) || wrapped_key (48)
+    magic (4) || mode = 0x02 (1) || flags (1) || salt (16) || memory_mib (4) || passes (4) || wrapped_key (48)
 
-stanza  = eph_public (97) || kem_ciphertext (1568) || wrapped_key (48)      # 1713 bytes
+stanza  = eph_public (97) || kem_ciphertext (1568) || frodo_ciphertext (21696) || wrapped_key (48)     # 23409 bytes
 ```
 
 - `flags`: bit 0 (`0x01`) set means a pre-shared key is required. Bit 1 (`0x02`) set
   means the file is signed and ends with a signature block (section 9). All other bits
   MUST be zero; readers MUST reject files with unknown bits.
-- `count`: 1 to 1024.
-- `iterations`: readers MUST reject values outside 600,000 to 10,000,000 **before**
-  running PBKDF2 (R-26).
+- `count`: 1 to 1024. Readers MUST check it before reading any stanza.
+- `memory_mib` and `passes`: readers MUST reject values outside 256 to 2048 and 1 to 4
+  **before** running Argon2id (R-26).
 
 Stanzas carry no recipient identifier. A reader tries each one.
 
@@ -156,38 +204,54 @@ Stanzas carry no recipient identifier. A reader tries each one.
 ### 5.1 Recipient wrap key
 
 For each recipient the writer generates a fresh P-384 ephemeral key pair and performs a
-fresh ML-KEM encapsulation:
+fresh encapsulation with each KEM, all with randomness from the operating system
+generator (R-11):
 
 ```
-ss_ecdh              = ECDH(eph_secret, recipient ec_public)          # 48 bytes
-(ss_kem, kem_ct)     = ML-KEM-1024.Encaps(recipient kem_public)       # 32 bytes, 1568 bytes
-binding              = SHA-384(eph_public || kem_ct || recipient public_key)
-wrap_key             = HKDF(ikm = ss_ecdh || ss_kem, salt = empty,
-                            info = "QLE1 recipient wrap" || binding, L = 32)
+ss_ecdh               = ECDH(eph_secret, recipient ec_public)                   # 48 bytes
+(ss_kem, kem_ct)      = ML-KEM-1024.Encaps(recipient kem_public)                # 32 bytes, 1568 bytes
+(ss_frodo, frodo_ct)  = FrodoKEM-1344-SHAKE.Encaps(recipient frodo_public)      # 32 bytes, 21696 bytes
+transcript            = SHA-384(eph_public || kem_ct || frodo_ct || recipient public_key)
+wrap_key              = HKDF(ikm  = ss_ecdh || ss_kem || ss_frodo,
+                             salt = empty,
+                             info = "QLE2 recipient wrap P-384 ML-KEM-1024 FrodoKEM-1344-SHAKE" || transcript,
+                             L    = 32)
 ```
 
-The combiner follows the SP 800-56C pattern of concatenated shared secrets, and binds
-both ciphertexts and the full recipient public key (R-13).
+`eph_secret` is `Scalar` of 56 fresh random bytes. ML-KEM encapsulation uses 32 fresh
+random bytes as its message `m`; FrodoKEM encapsulation uses 32 fresh random bytes as
+`mu` and 64 as `salt`. Writers MUST NOT reuse any of them.
+
+The secret from the approved scheme comes first, as in SP 800-56C and RFC 10024. The
+label names the components and their order, as SP 800-227 recommends. The transcript
+binds every ciphertext and the whole recipient public key, so the wrap key is secure if
+any one of the three components is (R-13, [`COMBINER.md`](COMBINER.md)).
 
 ### 5.2 Password wrap key
 
 ```
-stretched = PBKDF2-HMAC-SHA-512(password, salt, iterations, dkLen = 64)
-wrap_key  = HKDF(ikm = stretched, salt = empty, info = "QLE1 password wrap", L = 32)
+stretched = Argon2id(password, salt, memory = memory_mib × 1024 KiB, passes,
+                     lanes = 4, tag length = 64, version = 0x13,
+                     secret = empty, associated data = empty)
+wrap_key  = HKDF(ikm = stretched, salt = empty, info = "QLE2 password wrap Argon2id", L = 32)
 ```
 
-`salt` is 16 fresh random bytes per file. The password is used as raw bytes; applications
-SHOULD normalise text passwords to Unicode NFC, UTF-8.
+`salt` is 16 fresh random bytes per file. The password is used as raw bytes;
+applications SHOULD normalise text passwords to Unicode NFC, UTF-8.
 
 A password MUST be 1 to 128 bytes and MUST NOT contain a zero byte; writers and readers
-MUST both enforce this. (HMAC pads short keys with zeros, so without this rule a
-password and the same password followed by zero bytes would be equivalent.)
+MUST both enforce this. (Argon2id does not need these limits; they are kept from
+version 1 so that one rule covers both versions.)
+
+Argon2id with 4 lanes needs `memory_mib` MiB of memory and `passes` passes over it.
+A reader that cannot allocate the memory MAY report that as a failure of the
+environment (section 8).
 
 ### 5.3 Wrapping the file key
 
 ```
 wrapped_key = AES-256-GCM(key = wrap_key, nonce = 12 zero bytes,
-                          aad = "QLE1 file key", plaintext = file_key)   # 32 + 16 bytes
+                          aad = "QLE2 file key", plaintext = file_key)   # 32 + 16 bytes
 ```
 
 The zero nonce is safe because every wrap key is used exactly once.
@@ -196,9 +260,9 @@ The zero nonce is safe because every wrap key is used exactly once.
 
 ```
 prk         = HKDF-Extract(salt = psk if present else empty, ikm = file_key)   # psk: 32 random bytes
-mac_key     = HKDF-Expand(prk, "QLE1 header mac", 48)
+mac_key     = HKDF-Expand(prk, "QLE2 header mac", 48)
 header_mac  = HMAC-SHA-384(mac_key, header_body)
-payload_key = HKDF-Expand(prk, "QLE1 payload" || header_mac, 32)
+payload_key = HKDF-Expand(prk, "QLE2 payload" || header_mac, 32)
 ```
 
 The header MAC commits to the file key and to every header byte (R-20). With a
@@ -220,9 +284,10 @@ password can be confirmed from the wrapped file key alone, without the pre-share
 
 ## 6. Payload
 
-The plaintext is split into chunks of 65536 bytes; the last chunk holds what is left:
-1 to 65536 bytes, or 0 bytes only when the whole plaintext is empty. A plaintext of
-exactly 65536 × k bytes therefore has k chunks, not k + 1. Chunk `i` (from 0) is:
+The payload is exactly as in version 1, under the version 2 payload key. The plaintext
+is split into chunks of 65536 bytes; the last chunk holds what is left: 1 to 65536
+bytes, or 0 bytes only when the whole plaintext is empty. A plaintext of exactly
+65536 × k bytes therefore has k chunks, not k + 1. Chunk `i` (from 0) is:
 
 ```
 nonce   = i as 11 bytes || final (1 byte: 0x01 for the last chunk, else 0x00)
@@ -236,13 +301,15 @@ chunk_i = AES-256-GCM(key = payload_key, nonce, aad = empty, plaintext_i)
 
 Readers MUST reject: a payload shorter than one tag, a non-final chunk that is short, an
 empty final chunk after other chunks, any chunk whose tag fails, and any bytes after the
-final chunk (in a signed file, any bytes other than exactly one signature block). Truncation, reordering and duplication all fail because the index and the
-final flag are in the nonce (R-29). Chunks are independent, so they MAY be processed in
-parallel.
+final chunk (in a signed file, any bytes other than exactly one signature block).
+Truncation, reordering and duplication all fail because the index and the final flag
+are in the nonce (R-29). Chunks are independent, so they MAY be processed in parallel.
 
 A reader MUST NOT release a chunk's plaintext before that chunk's tag verifies (R-19).
 A streaming reader that has released earlier chunks MUST report failure if a later chunk
-fails; callers that need all-or-nothing behaviour MUST buffer (R-30).
+fails, and its caller MUST treat everything released as unverified until the whole file
+has been checked. A library SHOULD make all-or-nothing decryption its default and
+streaming an explicit choice (R-30).
 
 ## 7. Encryption
 
@@ -252,29 +319,33 @@ fails; callers that need all-or-nothing behaviour MUST buffer (R-30).
 4. Output `header_body || header_mac || chunks`.
 5. If signing, set flag bit 1 in step 2 and append the signature block (section 9).
 
+All recipients of one file MUST have version 2 public keys.
+
 ## 8. Decryption
 
 1. Check magic, mode and flags. Check that a pre-shared key is supplied exactly when
    the flag says one is required, and that it is 32 bytes and not all zero. The caller
    supplies exactly one credential, a secret key or a password. A recipient-mode file
    opened with a password, or a password-mode file opened with a secret key, fails.
-2. Recipient mode: for each stanza, validate `eph_public`, compute `wrap_key`, and try
-   to unwrap. A stanza that is invalid or does not unwrap MUST be skipped, not treated
-   as fatal: it may belong to another recipient. The file fails only if no stanza
-   yields a file key that passes step 3. Password mode: check `iterations`, compute `wrap_key`, try to unwrap.
+2. Recipient mode: check `count`, then, for each stanza, validate `eph_public`, compute
+   `wrap_key`, and try to unwrap. A stanza that is invalid or does not unwrap MUST be
+   skipped, not treated as fatal: it may belong to another recipient. The file fails
+   only if no stanza yields a file key that passes step 3. Password mode: check
+   `memory_mib` and `passes`, compute `wrap_key`, try to unwrap.
 3. For each unwrapped candidate, compute `header_mac` and compare it with the stored
    value in constant time. No candidate matches: fail.
 4. Decrypt the payload under `payload_key`. In a signed file the payload is everything
-   between the header MAC and the last 7235 bytes.
+   between the header MAC and the last 7428 bytes.
 5. If the file is signed, verify the signature block (section 9). This step is not
    optional: a reader MUST NOT accept a signed file whose signature it has not verified.
 6. If the caller named an expected sender, the file MUST be signed and the signer's
-   public key MUST equal the expected one, compared in constant time.
+   signing public key MUST equal the expected one, compared in constant time. A
+   version 1 signing public key never matches a version 2 file, or the reverse.
 
 Every way in which a file fails to decrypt MUST produce the same error, with no
 indication of the cause (R-06). Failures of the environment, such as being unable to
-read the input or write the output, are not decryption failures and MAY be reported
-distinctly.
+read the input, write the output or allocate Argon2id's memory, are not decryption
+failures and MAY be reported distinctly.
 
 ## 9. Sender signature (optional)
 
@@ -287,25 +358,41 @@ existing file.
 ```
 h_i           = SHA-384(plaintext of chunk i)               # an empty file has one empty chunk
 content_root  = SHA-384(h_0 || h_1 || ... || h_last)
-signed        = "QLE1 signed file" || header_mac (48) || content_root (48)
-signature     = ML-DSA-87.Sign(signer secret key, M = signed, ctx = "QLE1")     # 4627 bytes
-sig_key       = HKDF-Expand(prk, "QLE1 signature key" || header_mac, 32)        # prk from 5.4
+signed        = "QLE2 composite signature ML-DSA-87 ECDSA-P-384-SHA-384"
+                || SHA-384(signing_public_key) (48) || header_mac (48) || content_root (48)
+sig_mldsa     = ML-DSA-87.Sign(mldsa secret key, M = signed, ctx = "QLE2")      # 4627 bytes
+sig_ecdsa     = ECDSA-P-384.Sign(d_sig, SHA-384(signed))                        # r (48) || s (48)
+signature     = sig_mldsa || sig_ecdsa                                          # 4723 bytes
+sig_key       = HKDF-Expand(prk, "QLE2 signature key" || header_mac, 32)        # prk from 5.4
 signature_block = AES-256-GCM(key = sig_key, nonce = 12 zero bytes,
-                              aad = "QLE1 signature block",
-                              plaintext = signer signing_public_key (2592) || signature)
+                              aad = "QLE2 signature block",
+                              plaintext = signing_public_key (2689) || signature (4723))
 ```
 
-Signing is the "pure" ML-DSA of FIPS 204 with the 4-byte context string `QLE1`, in its
-default hedged mode (fresh randomness for each signature). The zero nonce is safe
-because `sig_key` is used exactly once: a writer MUST produce exactly one signature
-block for a file key and MUST NOT sign the same header again, for example on a retry.
-A retry starts again from a new file key.
+- ML-DSA-87 signing is the "pure" ML-DSA of FIPS 204 in its default hedged mode (fresh
+  randomness for each signature).
+- ECDSA signing uses SHA-384 and a nonce `k` that is either fresh from a cryptographic
+  random generator or derived as in RFC 6979 with fresh randomness added (hedged). `r`
+  and `s` are each written as 48 bytes. Writers MUST output the low form of `s`: if
+  `s > (n - 1) / 2`, write `n - s` instead.
+- Before writing the block, a writer SHOULD verify both component signatures it has
+  just made, and MUST NOT write a block whose signature fails to verify (R-48).
 
-To verify, a reader decrypts the block with `sig_key`, recomputes `content_root` from
-the plaintext it decrypted, and checks the signature with the public key found in the
-block. Any failure is the same single decryption error as every other failure (R-06).
-The reader then reports the signer's public key to the caller, or compares it with the
-sender the caller expects.
+The zero nonce is safe because `sig_key` is used exactly once: a writer MUST produce
+exactly one signature block for a file key and MUST NOT sign the same header again,
+for example on a retry. A retry starts again from a new file key.
+
+To verify, a reader decrypts the block with `sig_key`, splits it into the signing public
+key and the signature, validates `ecdsa_public` (section 3), recomputes `content_root`
+from the plaintext it decrypted, and checks **both** components:
+
+- `sig_mldsa` with `mldsa_public`, message `signed` and context `QLE2`;
+- `sig_ecdsa` with `ecdsa_public` and SHA-384 of `signed`, where `r` and `s` MUST each be
+  in `[1, n - 1]` and `s` MUST be at most `(n - 1) / 2`.
+
+Any failure is the same single decryption error as every other failure (R-06). The
+reader then reports the signer's signing public key to the caller, or compares it with
+the sender the caller expects.
 
 What each part is for:
 
@@ -314,9 +401,12 @@ What each part is for:
 | `header_mac` is signed | The signature belongs to this file only. Someone who can read the file cannot re-encrypt the content to a new recipient and keep the sender's signature, because a new header has a new MAC. |
 | `content_root` is signed | A recipient knows every symmetric key in the file, so chunk tags alone would not stop them from changing the content. The signature fixes the content itself. |
 | Hash of chunk hashes | Chunks are hashed independently, so signing and verifying stay parallel like the rest of the payload. The order and number of chunks are fixed by the root. |
+| Both components sign one message that names the composite | Neither component signature can be cut out and presented as a signature of another kind, and a forger must break both ML-DSA-87 and ECDSA P-384. |
+| The signing public key's hash is signed | Binds the two halves of the key together, so an ECDSA signature cannot be paired with a different ECDSA key that an attacker made to fit it. |
+| Low `s` only | Each signature has one valid encoding, so a signed file cannot be changed without breaking it. |
 | The block is encrypted | Only someone who can decrypt the file learns who signed it. To everyone else a signed file shows that it is signed, and nothing about by whom. |
 | The flag is under the header MAC | Someone who cannot decrypt the file cannot strip the signature: clearing the flag changes the header, and the MAC fails. |
-| Context string and label | A QLE signature cannot be mistaken for an ML-DSA signature made for another purpose, or the reverse. |
+| Context string and labels | A QLE signature cannot be mistaken for a signature made for another purpose, including a version 1 QLE signature, or the reverse. |
 
 Limits a user needs to know:
 
@@ -335,41 +425,64 @@ Limits a user needs to know:
 - A streaming reader has already released plaintext when it reaches the signature block
   at the end. The rule of section 6 applies: treat the output as unverified until the
   whole file, including the signature, has been checked (R-30).
-- Only ML-DSA-87 is used; there is no second, classical signature. If ML-DSA-87 is
-  broken, signatures can be forged. Confidentiality does not depend on it.
-- Signing reads the content once more to hash it. In the reference implementation this
-  makes signed files slower than unsigned ones (see `VERIFY.md` for measurements).
+- ECDSA P-384 falls to a large quantum computer. After that, signatures rest on
+  ML-DSA-87 alone; before it, a forger must break both.
 
 ## 10. Security properties and limits
 
-- Security level: about 192-bit classical (P-384), NIST category 5 post-quantum
-  (ML-KEM-1024). The file stays confidential if **either** holds, or if a pre-shared key
-  is used and stays secret.
+- Confidentiality holds if **any one** of P-384 ECDH, ML-KEM-1024 and FrodoKEM-1344
+  holds, or if a pre-shared key is used and stays secret. Against a quantum computer,
+  if either ML-KEM-1024 or FrodoKEM-1344 holds. FrodoKEM-1344 targets NIST category 5.
+- Signatures: a forger must break both ML-DSA-87 and ECDSA P-384 (until a quantum
+  computer breaks ECDSA, after which ML-DSA-87 alone).
 - Sender authentication only when the file is signed and the reader names the expected
-  sender; signatures rest on ML-DSA-87 alone (NIST category 5).
+  sender.
+- Password mode: Argon2id with at least 256 MiB per guess. No algorithm can save a
+  guessable password (R-27).
 - No forward secrecy, and the file length, the recipient count and whether the file is
   signed are visible. See [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) section 8.
-- Overhead: a header of 56 + 1713 × recipients bytes (122 bytes in password mode), plus
-  16 bytes per 64 KiB chunk, plus 7235 bytes if signed.
+- Overhead: a header of 56 + 23409 × recipients bytes (126 bytes in password mode),
+  plus 16 bytes per 64 KiB chunk, plus 7428 bytes if signed.
+- Cost: every stanza takes one FrodoKEM decapsulation (a few milliseconds) to try, so a
+  file with the maximum 1024 recipients takes seconds of work to open. Readers SHOULD
+  process stanzas in parallel.
 
-## 11. Test vectors
+## 11. Labels
 
-[`vectors/`](../vectors) holds valid files and files that MUST be rejected, described
-in `manifest.json`. A conforming implementation:
+| Label | Where |
+|---|---|
+| `QLE2 keygen P-384`, `QLE2 keygen ML-KEM-1024`, `QLE2 keygen FrodoKEM-1344-SHAKE`, `QLE2 keygen ML-DSA-87`, `QLE2 keygen ECDSA P-384` | Key derivation (3) |
+| `QLE2 recipient wrap P-384 ML-KEM-1024 FrodoKEM-1344-SHAKE` | Recipient wrap key (5.1) |
+| `QLE2 password wrap Argon2id` | Password wrap key (5.2) |
+| `QLE2 file key` | AAD of the wrapped file key (5.3) |
+| `QLE2 header mac`, `QLE2 payload` | Header MAC and payload key (5.4) |
+| `QLE2 signature key`, `QLE2 signature block` | Signature block key and AAD (9) |
+| `QLE2 composite signature ML-DSA-87 ECDSA-P-384-SHA-384` | Start of the signed message (9) |
+| `QLE2` | ML-DSA-87 context string (9) |
+
+## 12. Versions
+
+A reader identifies the version from the magic value and follows that version's
+specification; there is no fallback from one to the other, and the magic value is under
+the header MAC. A reader that supports version 2 SHOULD also read version 1.
+
+Writers SHOULD write version 2. Version 1 ([`SPEC-V1.md`](SPEC-V1.md)) remains for
+deployments that must use only NIST-approved algorithms. A file cannot be converted
+from one version to the other without decrypting it; [`MIGRATION.md`](MIGRATION.md)
+describes re-encryption.
+
+## 13. Test vectors
+
+[`vectors/v2/`](../vectors/v2) holds valid files and files that MUST be rejected,
+described in `manifest.json` with the same fields as version 1 (SPEC-V1 section 11). A
+conforming implementation:
 
 - derives the listed public keys and fingerprints from the listed seeds (`keys`), and
   the listed signing public keys and fingerprints (`signing_keys`);
-- accepts or rejects each binary public key as marked (`public_keys`);
-- accepts or rejects each text key as marked (`key_texts`);
-- decrypts every valid file to the listed SHA-256 and rejects every invalid file (`cases`).
-  A case may name `expect_sender` (the seed of the sender the reader must require) and
-  `signed_by` (the seed of the signer a successful reader must report; absent or null
-  for an unsigned file). The `sig-bad-*` cases include a signature block moved between
-  files, content re-encrypted by a recipient under the file's own keys, and a signature
-  re-encrypted for a new recipient. `ok-insider-removed-signature` and
-  `bad-insider-removed-signature` are the same bytes: a file from which a recipient
-  removed the sender's signature, accepted as unsigned and refused when the reader
-  names the sender.
+- accepts or rejects each binary public key, signing public key and text key as marked;
+- decrypts every valid file to the listed SHA-256, reports the listed signer, and
+  rejects every invalid file (`cases`).
 
-[`vectors/nist-acvp.json`](../vectors/nist-acvp.json) holds NIST's own vectors for
-ML-KEM-1024 and ML-DSA-87, to check the library underneath an implementation. See [`VERIFY.md`](VERIFY.md).
+[`vectors/frodokem-kat.json`](../vectors/frodokem-kat.json) holds known-answer tests for
+FrodoKEM-1344-SHAKE taken from the FrodoKEM team's reference implementation, to check
+the library underneath an implementation. See [`VERIFY.md`](VERIFY.md).

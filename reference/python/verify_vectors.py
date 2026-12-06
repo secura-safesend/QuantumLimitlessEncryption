@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Check the reference implementation against every vector in ../../vectors."""
+"""Check the reference implementation against every vector in ../../vectors
+(version 1) and ../../vectors/v2 (version 2)."""
 import hashlib
 import json
 import pathlib
@@ -8,70 +9,95 @@ import sys
 import qle
 
 VEC = pathlib.Path(__file__).resolve().parents[2] / "vectors"
-manifest = json.loads((VEC / "manifest.json").read_text())
-failed = 0
+PUB_PREFIXES = (qle.PUB_PREFIX, qle.PUB2_PREFIX)
+SIG_PREFIXES = (qle.SIG_PREFIX, qle.SIG2_PREFIX)
 
-for seed_hex, key in manifest["keys"].items():
-    seed = bytes.fromhex(seed_hex)
-    ok = (qle.public_key(seed).hex() == key["public_key"]
-          and qle.encode_public(qle.public_key(seed)) == key["public_key_text"]
-          and qle.decode_secret(key["secret_key_text"]) == seed
-          and qle.fingerprint(qle.public_key(seed)) == key["fingerprint"])
-    failed += not ok
-    print(("PASS" if ok else "FAIL"), "keygen", seed_hex[:16])
 
-for seed_hex, key in manifest["signing_keys"].items():
-    pub = qle.signing_public_key(bytes.fromhex(seed_hex))
-    ok = (pub.hex() == key["public_key"]
-          and qle.encode_signing_public(pub) == key["public_key_text"]
-          and qle.decode_signing_public(key["public_key_text"]) == pub
-          and qle.signing_fingerprint(pub) == key["fingerprint"])
-    failed += not ok
-    print(("PASS" if ok else "FAIL"), "signing keygen", seed_hex[:16])
-
-for item in manifest["public_keys"]:
+def accepts(parse, *args) -> bool:
     try:
-        qle.parse_public(bytes.fromhex(item["public_key"]))
-        got = True
+        parse(*args)
+        return True
     except ValueError:
-        got = False
-    failed += got != item["valid"]
-    print(("PASS" if got == item["valid"] else "FAIL"), "public key:", item["note"])
+        return False
 
-for item in manifest["key_texts"]:
-    text = item["text"]  # passed on untouched: surrounding characters are part of the test
-    kind = next((p for p in (qle.PUB_PREFIX, qle.SIG_PREFIX) if p in text), None)
-    try:
-        decode = {qle.PUB_PREFIX: qle.decode_public, qle.SIG_PREFIX: qle.decode_signing_public}
-        decode.get(kind, qle.decode_secret)(text)
-        got = True
-    except ValueError:
-        got = False
-    failed += got != item["valid"]
-    print(("PASS" if got == item["valid"] else "FAIL"), "key text:", item["note"])
 
-for case in manifest["cases"]:
-    data = (VEC / case["file"]).read_bytes()
-    kwargs = {
-        "seed": bytes.fromhex(case["seed"]) if case["seed"] else None,
-        "password": case["password"].encode() if case["password"] else None,
-        "psk": bytes.fromhex(case["psk"]) if case["psk"] else None,
-    }
-    signer = lambda key: qle.signing_public_key(bytes.fromhex(case[key])) if case.get(key) else None
-    try:
-        plain, signed_by = qle.decrypt_verified(data, sender=signer("expect_sender"), **kwargs)
-    except qle.QLEError:
-        plain = None
-    if case["valid"]:
-        ok = (plain is not None and len(plain) == case["plaintext_len"]
-              and hashlib.sha256(plain).hexdigest() == case["plaintext_sha256"]
-              and signed_by == signer("signed_by"))
-    else:
-        ok = plain is None
-    failed += not ok
-    print(("PASS" if ok else "FAIL"), case["name"])
+def decode_key_text(text: str):
+    """Decode a key text with the decoder its prefix names (secret key otherwise).
+    The text is passed on untouched: surrounding characters are part of the test."""
+    if any(p in text for p in PUB_PREFIXES):
+        return qle.decode_public(text)
+    if any(p in text for p in SIG_PREFIXES):
+        return qle.decode_signing_public(text)
+    return qle.decode_secret(text)
 
-total = (len(manifest["keys"]) + len(manifest["signing_keys"]) + len(manifest["public_keys"]) + len(manifest["key_texts"])
-         + len(manifest["cases"]))
-print(f"{total - failed}/{total} passed")
-sys.exit(1 if failed else 0)
+
+def check_manifest(directory: pathlib.Path, version: int):
+    """Check one manifest; -> (passed, total)."""
+    manifest = json.loads((directory / "manifest.json").read_text())
+    parse_public = {1: qle.parse_public, 2: qle.parse_public2}[version]
+    tag = f"[v{version}]"
+    results = []
+
+    def result(ok, what):
+        results.append(ok)
+        print("PASS" if ok else "FAIL", tag, what)
+
+    for seed_hex, key in manifest["keys"].items():
+        seed = bytes.fromhex(seed_hex)
+        pub = qle.public_key(seed, version)
+        result(pub.hex() == key["public_key"]
+               and qle.encode_public(pub) == key["public_key_text"]
+               and qle.decode_public(key["public_key_text"]) == pub
+               and qle.decode_secret(key["secret_key_text"]) == seed
+               and qle.fingerprint(pub) == key["fingerprint"], f"keygen {seed_hex[:16]}")
+
+    for seed_hex, key in manifest["signing_keys"].items():
+        pub = qle.signing_public_key(bytes.fromhex(seed_hex), version)
+        result(pub.hex() == key["public_key"]
+               and qle.encode_signing_public(pub) == key["public_key_text"]
+               and qle.decode_signing_public(key["public_key_text"]) == pub
+               and qle.signing_fingerprint(pub) == key["fingerprint"],
+               f"signing keygen {seed_hex[:16]}")
+
+    for item in manifest["public_keys"]:
+        got = accepts(parse_public, bytes.fromhex(item["public_key"]))
+        result(got == item["valid"], f"public key: {item['note']}")
+
+    for item in manifest.get("signing_public_keys", []):   # version 2 only
+        got = accepts(qle.parse_signing_public2, bytes.fromhex(item["public_key"]))
+        result(got == item["valid"], f"signing public key: {item['note']}")
+
+    for item in manifest["key_texts"]:
+        got = accepts(decode_key_text, item["text"])
+        result(got == item["valid"], f"key text: {item['note']}")
+
+    for case in manifest["cases"]:
+        data = (directory / case["file"]).read_bytes()
+        kwargs = {
+            "seed": bytes.fromhex(case["seed"]) if case["seed"] else None,
+            "password": case["password"].encode() if case["password"] else None,
+            "psk": bytes.fromhex(case["psk"]) if case["psk"] else None,
+        }
+        signer = lambda key: (qle.signing_public_key(bytes.fromhex(case[key]), version)
+                              if case.get(key) else None)
+        try:
+            plain, signed_by = qle.decrypt_verified(data, sender=signer("expect_sender"), **kwargs)
+        except qle.QLEError:
+            plain = None
+        if case["valid"]:
+            ok = (plain is not None and len(plain) == case["plaintext_len"]
+                  and hashlib.sha256(plain).hexdigest() == case["plaintext_sha256"]
+                  and signed_by == signer("signed_by"))
+        else:
+            ok = plain is None
+        result(ok, case["name"])
+
+    return sum(results), len(results)
+
+
+totals = {1: check_manifest(VEC, 1), 2: check_manifest(VEC / "v2", 2)}
+for version, (passed, total) in totals.items():
+    print(f"v{version}: {passed}/{total} passed")
+passed, total = (sum(t[i] for t in totals.values()) for i in (0, 1))
+print(f"total: {passed}/{total} passed")
+sys.exit(0 if passed == total else 1)

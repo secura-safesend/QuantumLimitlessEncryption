@@ -18,7 +18,7 @@ OUT.mkdir(exist_ok=True)
 SEED_A = bytes(range(32))
 SEED_B = bytes(range(32, 64))
 SEED_C = bytes(range(64, 96))  # never a recipient
-PUB_A, PUB_B = qle.public_key(SEED_A), qle.public_key(SEED_B)
+PUB_A, PUB_B = qle.public_key(SEED_A, version=1), qle.public_key(SEED_B, version=1)
 PSK = bytes(range(100, 132))
 PASSWORD = b"correct horse battery staple"
 ITER = qle.PBKDF2_MIN
@@ -86,26 +86,26 @@ def flip(data, offset):
 
 # ---- Valid files -----------------------------------------------------------
 msg = b"QLE test vector: hello, world."
-add("ok-recipient-short", qle.encrypt(msg, recipients=[PUB_A]), msg,
+add("ok-recipient-short", qle.encrypt(msg, recipients=[PUB_A], version=1), msg,
     "one recipient, short message", seed=SEED_A)
-add("ok-recipient-empty", qle.encrypt(b"", recipients=[PUB_A]), b"",
+add("ok-recipient-empty", qle.encrypt(b"", recipients=[PUB_A], version=1), b"",
     "empty plaintext: a single empty final chunk", seed=SEED_A)
-add("ok-recipient-one-full-chunk", qle.encrypt(pattern(65536), recipients=[PUB_A]),
+add("ok-recipient-one-full-chunk", qle.encrypt(pattern(65536), recipients=[PUB_A], version=1),
     pattern(65536), "exactly one full chunk, which is also the final chunk", seed=SEED_A)
-add("ok-recipient-three-chunks", qle.encrypt(pattern(140000), recipients=[PUB_A]),
+add("ok-recipient-three-chunks", qle.encrypt(pattern(140000), recipients=[PUB_A], version=1),
     pattern(140000), "three chunks; plaintext byte i is i mod 251", seed=SEED_A)
-two = qle.encrypt(msg, recipients=[PUB_A, PUB_B])
+two = qle.encrypt(msg, recipients=[PUB_A, PUB_B], version=1)
 add("ok-two-recipients-first", two, msg, "two recipients, decrypt as the first", seed=SEED_A)
 add("ok-two-recipients-second", two, msg, "same bytes, decrypt as the second", seed=SEED_B)
-add("ok-recipient-psk", qle.encrypt(msg, recipients=[PUB_A], psk=PSK), msg,
+add("ok-recipient-psk", qle.encrypt(msg, recipients=[PUB_A], psk=PSK, version=1), msg,
     "recipient mode with a pre-shared key", seed=SEED_A, psk=PSK)
-add("ok-password", qle.encrypt(msg, password=PASSWORD, iterations=ITER), msg,
+add("ok-password", qle.encrypt(msg, password=PASSWORD, iterations=ITER, version=1), msg,
     "password mode, minimum iteration count", password=PASSWORD)
-add("ok-password-psk", qle.encrypt(msg, password=PASSWORD, psk=PSK, iterations=ITER), msg,
+add("ok-password-psk", qle.encrypt(msg, password=PASSWORD, psk=PSK, iterations=ITER, version=1), msg,
     "password mode with a pre-shared key", password=PASSWORD, psk=PSK)
 
 # ---- Files that MUST be rejected ---------------------------------------------
-good = qle.encrypt(pattern(140000), recipients=[PUB_A])
+good = qle.encrypt(pattern(140000), recipients=[PUB_A], version=1)
 H = 8 + qle.STANZA_LEN  # header body length for one recipient
 P = H + qle.MAC_LEN     # payload offset
 C = qle.CHUNK + qle.TAG
@@ -199,16 +199,16 @@ def missing_final_flag(key, plaintext):
 
 add("bad-missing-final-flag", raw_recipient_file(msg, payload_fn=missing_final_flag), None,
     "only chunk sealed without the final flag", seed=SEED_A)
-psk_file = qle.encrypt(msg, recipients=[PUB_A], psk=PSK)
+psk_file = qle.encrypt(msg, recipients=[PUB_A], psk=PSK, version=1)
 add("bad-psk-missing", psk_file, None, "file needs a pre-shared key, none supplied", seed=SEED_A)
 add("bad-psk-wrong", psk_file, None, "wrong pre-shared key: the right one with its last bit flipped",
     seed=SEED_A, psk=PSK[:-1] + bytes([PSK[-1] ^ 1]))
 add("bad-psk-zero-padded", psk_file, None,
     "correct pre-shared key with one zero byte appended (33 bytes); wrong length",
     seed=SEED_A, psk=PSK + b"\x00")
-add("bad-psk-unexpected", qle.encrypt(msg, recipients=[PUB_A]), None,
+add("bad-psk-unexpected", qle.encrypt(msg, recipients=[PUB_A], version=1), None,
     "pre-shared key supplied but the file does not use one", seed=SEED_A, psk=PSK)
-pw_file = qle.encrypt(msg, password=PASSWORD, iterations=ITER)
+pw_file = qle.encrypt(msg, password=PASSWORD, iterations=ITER, version=1)
 add("bad-password-wrong", pw_file, None, "wrong password", password=b"incorrect")
 add("bad-password-trailing-zero", pw_file, None,
     "correct password with a zero byte appended; passwords may not contain zero bytes",

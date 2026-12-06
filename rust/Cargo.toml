@@ -1,11 +1,11 @@
 [package]
 name = "qle"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.89"
 publish = false
 license = "Apache-2.0"
-description = "QLE (Quantum Limitless Encryption) v1: post-quantum file encryption. Experimental, unaudited."
+description = "QLE (Quantum Limitless Encryption): post-quantum file encryption, format versions 1 and 2. Experimental, unaudited."
 
 [lib]
 name = "qle"
@@ -17,36 +17,54 @@ path = "src/main.rs"
 
 [features]
 # fast-aes: use AWS-LC (hardware-accelerated assembly) for payload AES-256-GCM.
-# Needs a C compiler. Build with --no-default-features for a pure-Rust library.
-default = ["fast-aes"]
+# Needs a C compiler.
+# parallel-kdf: compute Argon2id's four lanes on four threads (rayon), about
+# four times faster. The result is identical either way.
+# Build with --no-default-features for a pure-Rust, single-threaded library.
+default = ["fast-aes", "parallel-kdf"]
 fast-aes = ["dep:aws-lc-rs"]
+parallel-kdf = ["argon2/parallel"]
 
 [dependencies]
 ml-kem = { version = "0.3", features = ["hazmat", "zeroize"] }
-p384 = { version = "0.14", features = ["ecdh"] }
+frodo-kem-rs = { version = "0.10", default-features = false, features = ["frodo1344shake"] }
+p384 = { version = "0.14", features = ["ecdh", "ecdsa"] }
 aes-gcm = { version = "0.11", features = ["zeroize"] }
 hkdf = "0.13"
 hmac = "0.13"
 sha2 = "0.11"
 pbkdf2 = "0.13"
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
 subtle = "2"
 zeroize = "1"
-getrandom = "0.4"
+getrandom = { version = "0.4", features = ["sys_rng"] }
 base64 = "0.22"
-ml-dsa = { version = "0.1", default-features = false, features = ["alloc", "zeroize"] }
+ml-dsa = { version = "0.1", default-features = false, features = ["alloc", "zeroize", "rand_core"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rpassword = "7"
 ctrlc = { version = "3", features = ["termination"] }
 unicode-normalization = "0.1"
 aws-lc-rs = { version = "1", optional = true }
+zxcvbn = { version = "3", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { version = "0.32", default-features = false, features = ["fs"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-getrandom = { version = "0.4", features = ["wasm_js"] }
+getrandom = { version = "0.4", features = ["wasm_js", "sys_rng"] }
 
 [dev-dependencies]
 serde_json = "1"
 hex = "0.4"
+# The NIST DRBG that the FrodoKEM known-answer tests draw their randomness from.
+aes = "0.9"
+shake = "0.1"
 
 [profile.release]
 overflow-checks = true
+
+# Optimise dependencies even in test and debug builds: FrodoKEM and Argon2id
+# are too slow unoptimised for the tests to run in reasonable time.
+[profile.dev.package."*"]
+opt-level = 3

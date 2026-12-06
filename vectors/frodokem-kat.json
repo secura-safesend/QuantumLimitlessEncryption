@@ -1,0 +1,95 @@
+{
+ "algorithm": "FrodoKEM-1344-SHAKE (standard variant with salt, not eFrodoKEM)",
+ "note": "Known-answer tests from the FrodoKEM team's reference implementation. Public key, secret key and ciphertext are given as SHA-256 hashes. See reference/python/verify_frodokem_kat.py for how the randomness is drawn from each seed.",
+ "provenance": {
+  "repository": "https://github.com/microsoft/PQCrypto-LWEKE",
+  "commit": "e1edeb3af1fae0d5727683bd2f5465280ec2437a",
+  "file": "FrodoKEM/KAT/PQCkemKAT_43088_shake.rsp",
+  "url": "https://github.com/microsoft/PQCrypto-LWEKE/blob/e1edeb3af1fae0d5727683bd2f5465280ec2437a/FrodoKEM/KAT/PQCkemKAT_43088_shake.rsp",
+  "licence": "MIT",
+  "sha256": "05cdb3dad681f448da3b86eaa8404e6555593199b4311b6738fcfabf79f288dd",
+  "cases_in_file": 100
+ },
+ "cases": [
+  {
+   "count": 0,
+   "seed": "061550234d158c5ec95595fe04ef7a25767f2e24cc2bc479d09d86dc9abcfde7056a8c266f9ef97ed08541dbd2e1ffa1",
+   "pk_sha256": "974d5514fb13114bb667527e84090b6de0dfeea01435c60a3edc570d331a5bd6",
+   "sk_sha256": "02d4f71096b36f46a903f77fcc9b7764366d9a8f84f06c9f86c464cf69526d8f",
+   "ct_sha256": "aa07799759e87ad1d080b2d1eb31d11e3ef93e665df9a8bae5027f4e40fc7a46",
+   "ss": "8d20f971464df19e0561bdd385afd0e2ef0ce212efd45a632f5d2c64f3d66aac"
+  },
+  {
+   "count": 1,
+   "seed": "d81c4d8d734fcbfbeade3d3f8a039faa2a2c9957e835ad55b22e75bf57bb556ac81adde6aeeb4a5a875c3bfcadfa958f",
+   "pk_sha256": "4ba76e7b901df4a9302aadd5b0c265235d5f08385ff14d7b3990a34cb8134c04",
+   "sk_sha256": "d405d3d7dd5e860ba9d81e1684450aec2023a3a94382d7d36982852141d9fdda",
+   "ct_sha256": "4769cab26dc461b83ed0c99cc620b0df95b401e2fc1f169761f26fe81231e3aa",
+   "ss": "bcfffcdb9cf17fec81d3f6012784e6f47f52e08040dbbbb5cf0eeae9ed9e1cc8"
+  },
+  {
+   "count": 2,
+   "seed": "64335bf29e5de62842c941766ba129b0643b5e7121ca26cfc190ec7dc3543830557fdd5c03cf123a456d48efea43c868",
+   "pk_sha256": "1b69ec45849d7ac6399f638ef395d3a3f667ab7b9e813a9605bc67074cffcae6",
+   "sk_sha256": "53f5d74b92ffc03b4dd2842fcc3cc00d832e734a652db8dd850f3c260b4ae6e9",
+   "ct_sha256": "838f13d37b64f3efb4dffc437f48065d52fd4b7100e15627c696947dd0dd1461",
+   "ss": "245490a558f3a9f83b6dd0ba3b5b4a5772ee92fe5f21fef17c1bc3439d89c37d"
+  },
+  {
+   "count": 3,
+   "seed": "225d5ce2ceac61930a07503fb59f7c2f936a3e075481da3ca299a80f8c5df9223a073e7b90e02ebf98ca2227eba38c1a",
+   "pk_sha256": "23ad7dcfda42a551dc6d897f459df5516a1940ad8258b9665b1483641bb95771",
+   "sk_sha256": "30d352cde5ca1dec7ba006a1c7993f0ad0e2e9d30f21bb5747e2e53fb4ab057c",
+   "ct_sha256": "3525169e62f2d489a22e29e8f150f1b52495f923a1b041ce6315d950e1effd79",
+   "ss": "9c4fe368ffc4044e75904573fe3c86b64f80664787a6bf497d0b334bf34a6f8a"
+  },
+  {
+   "count": 4,
+   "seed": "edc76e7c1523e3862552133fea4d2ab05c69fb54a9354f0846456a2a407e071df4650ec0e0a5666a52cd09462dbc51f9",
+   "pk_sha256": "a5638f502dcdbbb2dc8fcad894c7589753535b7c307922944513f407840e625e",
+   "sk_sha256": "10afbbe8eea861b0104db188419113190398f70076acea69fb0f6c99ca7ce57f",
+   "ct_sha256": "ca72eecbabdae1b073bdbad7ca995a8de954cfe690d0442b723d7367f5399c5c",
+   "ss": "7545a20aa1426198c7fdb7c7b454e702356fd8e6f7796cf6b1d3c90b14c8d4dc"
+  },
+  {
+   "count": 5,
+   "seed": "aa93649193c2c5985acf8f9e6ac50c36ae16a2526d7c684f7a3bb4abcd7b6ff790e82badce89bc7380d66251f97aaaaa",
+   "pk_sha256": "4068360c85f09930c59feb0ef54a6b2690f965e34884e918691dbfb145108f57",
+   "sk_sha256": "4b1249a69b710f1d1b6999df4e3cf970fe1af3e13f997b01298c82a00b8be959",
+   "ct_sha256": "f3cce8171e0429ef7642f92e90a85114749cb6482c9bc6936988ecba584b0fcc",
+   "ss": "2e2cfbd57d10e681f8139a311c5afab1f204594843a474830e8f9e031beb3476"
+  },
+  {
+   "count": 6,
+   "seed": "2e014dc7c2696b9f6d4af555cba4b931b34863ff60e2341d4fdfe472fef2fe2c33e0813fc5cafde4e30277fe522a9049",
+   "pk_sha256": "d36c27bd5562989164b4ae7ddba74816dcbc5e415267672ff27211b5d55225fd",
+   "sk_sha256": "196822d7c4efdb016f1f539a30aa9899dd360d28b8e7b5e445e6de66367ccde8",
+   "ct_sha256": "2d8bbb5300a4c5f3c62865186de2938e6a8e84b9b7bc0cf71de03b1994797c20",
+   "ss": "be83969f52410ad57105fdfd9d288f78fde8080f738947254d1157e4bb7cbe50"
+  },
+  {
+   "count": 7,
+   "seed": "aefb28fdd34e0ab403a703b535296e3a545ca479c1d8148e2d501b3c8dd8b1034bd986f13f1a7b4671be769359fd2aab",
+   "pk_sha256": "f710c013486cca54cf1f66f1fc87b29abac5b2af0af7b4c4ef21b4835cc7dca9",
+   "sk_sha256": "a07ee79b0f87d2243a7466e8fe5c76f2417edcfcc4cac5fa5263595caba9bc43",
+   "ct_sha256": "0bbde761e728c69094e2cd26054b6cff07fb04b71e7a69629e36827cd0239661",
+   "ss": "78b02cd951ae07108155c06caffe8706d40042516b6f31a7874576420d09c8d8"
+  },
+  {
+   "count": 8,
+   "seed": "cbe5161e8de02dda7de204aeb0fbb4ca81344ba8c30fe357a4664e5d2988a03b64184d7dc69f8d367550e5fea0876d41",
+   "pk_sha256": "835d853712686c4bcb2591e8ab19fc18d2cf8ec65997d504aa66cf45e5279c86",
+   "sk_sha256": "9c3975a193c81864d94e63bcab0421521285475db405a9c749b598ae3accd081",
+   "ct_sha256": "234191e6ac86329da7ccdaacacd403dfc36b71a09568acf48cdb984099a6ec69",
+   "ss": "1907ceaa7172d9790e47f4a9ba019680ca2313c9dd75b200c3c1aa14a145e2be"
+  },
+  {
+   "count": 9,
+   "seed": "b4663a7a9883386a2ae4cbd93787e247bf26087e3826d1b8dbeb679e49c0bb286e114f0e9f42f61f63dec42b4f974846",
+   "pk_sha256": "7abb09fead2e47c22e19a360d811de76f505f616a2b12bedd69d19a9d2e6bcd6",
+   "sk_sha256": "e0457e450cb94cbd7797eb808c38d9c2f36c46e7103805c8efbf8bd0d0bc06a5",
+   "ct_sha256": "e6265d5dcd1f3bca7f2ba47e072819659bca1603d18fb7f19c8f3bc0fdf7bff7",
+   "ss": "21994734011c19e6083cf4551ca77f9037f6925c29f311b250d9b927e39aa513"
+  }
+ ]
+}

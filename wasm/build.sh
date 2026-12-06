@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rebuild the WebAssembly package used by the website.
+# Rebuild the WebAssembly modules used by the website.
 #
 #   wasm/build.sh            writes site/pkg
 #   wasm/build.sh DIR        writes DIR instead, to compare with site/pkg
@@ -28,8 +28,12 @@ sep="$(printf '\037')"
 CARGO_ENCODED_RUSTFLAGS="--cfg${sep}getrandom_backend=\"wasm_js\"${sep}--remap-path-prefix=${cargo_home}=/cargo"
 export CARGO_ENCODED_RUSTFLAGS
 cd "$build/wasm"
-cargo build --release --locked --target wasm32-unknown-unknown
-wasm-bindgen --target web --no-typescript --out-dir "$out" \
-  target/wasm32-unknown-unknown/release/qle_wasm.wasm
+cargo build --release --locked --target wasm32-unknown-unknown --workspace
+# qle_wasm: the library. qle_policy_wasm: the password floor and passphrase
+# generator, which the website loads only in password mode.
+for module in qle_wasm qle_policy_wasm; do
+  wasm-bindgen --target web --no-typescript --out-dir "$out" \
+    "target/wasm32-unknown-unknown/release/$module.wasm"
+done
 rm -rf "$build"
 ls -l "$out"

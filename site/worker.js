@@ -3,10 +3,26 @@ import init, * as qle from "./pkg/qle_wasm.js";
 
 const ready = init();
 
+// The password floor and passphrase generator hold zxcvbn's dictionaries, about
+// five times the size of everything else, so they load only when needed.
+let policyModule = null;
+function policy() {
+  policyModule ??= import("./pkg/qle_policy_wasm.js")
+    .then(async (module) => {
+      await module.default();
+      return module;
+    })
+    .catch((error) => {
+      policyModule = null; // allow a later retry
+      throw new Error("could not load the password checker: " + (error && error.message ? error.message : error));
+    });
+  return policyModule;
+}
+
 // Copy a decrypted result out of WebAssembly memory. `signer` is the
 // fingerprint of the key that signed the file, or undefined if it is unsigned.
 function opened(result) {
-  const plain = { data: result.data, signer: result.signer };
+  const plain = { data: result.data, signer: result.signer, version: result.version };
   result.free();
   return plain;
 }
@@ -16,7 +32,21 @@ const ops = {
   publicFromSecret: ({ secret }) => qle.public_from_secret(secret),
   signingFingerprint: ({ secret }) => qle.signing_public_from_secret(secret)[1],
   encryptRecipient: ({ data, publicKey, signer }) => qle.encrypt_to_recipient(data, publicKey, signer || undefined),
-  encryptPassword: ({ data, password }) => qle.encrypt_with_password(data, password, qle.min_iterations()),
+  // The same floor for new passwords as the command-line tool, checked here,
+  // before any encryption, whatever the page sends.
+  encryptPassword: async ({ data, password }) => {
+    const weakness = (await policy()).password_weakness(password);
+    if (weakness) throw new Error(`${weakness}. “Suggest a passphrase” makes a strong one.`);
+    return qle.encrypt_with_password(data, password);
+  },
+  loadPolicy: async () => {
+    await policy();
+    return true;
+  },
+  passphrase: async ({ words }) => {
+    const module = await policy();
+    return { phrase: module.generate_passphrase(words), bits: module.passphrase_bits(words) };
+  },
   decryptSecret: ({ data, secret }) => opened(qle.decrypt_with_secret(data, secret)),
   decryptPassword: ({ data, password }) => opened(qle.decrypt_with_password(data, password)),
   benchmark: ({ megabytes }) => {
@@ -39,7 +69,8 @@ self.onmessage = async (event) => {
   const { id, op, args } = event.data;
   try {
     await ready;
-    self.postMessage({ id, result: ops[op](args || {}) });
+    if (!Object.hasOwn(ops, op)) throw new Error("unknown operation");
+    self.postMessage({ id, result: await ops[op](args || {}) });
   } catch (error) {
     self.postMessage({ id, error: String(error && error.message ? error.message : error) });
   }

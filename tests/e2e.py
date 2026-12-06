@@ -19,6 +19,13 @@ from concurrent.futures import ThreadPoolExecutor
 
 BIN = os.path.abspath(sys.argv[1])
 BIG_MIB = int(os.environ.get("QLE_E2E_BIG_MIB", "256"))
+# Sizes in a version 2 file (docs/SPEC.md): the fixed header, one recipient's
+# stanza, the header MAC, a chunk's tag, and the signature block.
+HEADER, STANZA, MAC, TAG, SIGNATURE_BLOCK = 8, 23409, 48, 16, 7428
+STANZA_V1, SIGNATURE_BLOCK_V1 = 1713, 7235
+# The cheapest password stretching the format allows, to keep the tests quick.
+CHEAP = ("--memory", 256, "--passes", 1)
+STRONG_PASSWORD = "plinth-oyster-gravel-sonnet-mosaic"
 results = []
 
 
@@ -76,7 +83,7 @@ def large_file(d):
     assert sha(src) == sha(d / "big.out")
     size = src.stat().st_size
     overhead = (d / "big.qle").stat().st_size - size
-    assert overhead == 8 + 1713 + 48 + 16 * -(-size // 65536)
+    assert overhead == HEADER + STANZA + MAC + TAG * -(-size // 65536)
     return f"{BIG_MIB} MiB: encrypt {BIG_MIB / enc:.0f} MiB/s, decrypt {BIG_MIB / dec:.0f} MiB/s including disk"
 
 
@@ -122,21 +129,21 @@ def team_sharing(d):
         assert (d / f"plan-{name}.txt").read_bytes() == b"launch on Friday\n"
     qle("decrypt", "-k", d / "outsider.key", d / "plan.qle", d / "stolen.txt", ok=False)
     assert not (d / "stolen.txt").exists()
-    assert (d / "plan.qle").stat().st_size == 8 + 5 * 1713 + 48 + 17 + 16
+    assert (d / "plan.qle").stat().st_size == HEADER + 5 * STANZA + MAC + 17 + TAG
     return "5 recipients each decrypt; outsider gets nothing"
 
 
 @scenario
 def password_with_unicode(d):
     """Password with accents typed two ways (composed and decomposed) opens the same file"""
-    composed = unicodedata.normalize("NFC", "pässwörd-für-tests")
+    composed = unicodedata.normalize("NFC", "Grüße-aus-Köln-über-Zürich")
     decomposed = unicodedata.normalize("NFD", composed)
     assert composed != decomposed
     (d / "pw-nfc").write_text(composed + "\n", encoding="utf-8")
     (d / "pw-nfd").write_text(decomposed + "\n", encoding="utf-8")
-    (d / "pw-other").write_text("passwoerd-fuer-tests\n")
+    (d / "pw-other").write_text("Gruesse-aus-Koeln-ueber-Zuerich\n")
     (d / "in").write_bytes(b"geheim")
-    qle("encrypt", "--password-file", d / "pw-nfc", "--iterations", 600000, d / "in", d / "f.qle")
+    qle("encrypt", "--password-file", d / "pw-nfc", *CHEAP, d / "in", d / "f.qle")
     qle("decrypt", "--password-file", d / "pw-nfd", d / "f.qle", d / "out")
     assert (d / "out").read_bytes() == b"geheim"
     qle("decrypt", "--password-file", d / "pw-other", d / "f.qle", d / "out2", ok=False)
@@ -171,7 +178,7 @@ def damaged_in_transit(d):
         "bit flipped near the end": good[:-100] + bytes([good[-100] ^ 1]) + good[-99:],
         "bit flipped in the header": good[:50] + bytes([good[50] ^ 0x10]) + good[51:],
         "download cut at 60%": good[: len(good) * 6 // 10],
-        "cut exactly at a chunk boundary": good[: 8 + 1713 + 48 + 10 * 65552],
+        "cut exactly at a chunk boundary": good[: HEADER + STANZA + MAC + 10 * 65552],
         "junk appended": good + b"\n<html>error</html>",
         "empty file": b"",
         "not a QLE file": b"%PDF-1.7 not encrypted at all" * 100,
@@ -242,10 +249,10 @@ def wrong_credentials(d):
     """Wrong credentials: wrong key, wrong mode and a corrupt key file all give the same plain error"""
     key, pub = keypair(d, "me")
     other, _ = keypair(d, "other")
-    (d / "pw").write_text("a long enough password\n")
+    (d / "pw").write_text(STRONG_PASSWORD + "\n")
     (d / "in").write_bytes(b"data")
     qle("encrypt", "-r", pub, d / "in", d / "k.qle")
-    qle("encrypt", "--password-file", d / "pw", "--iterations", 600000, d / "in", d / "p.qle")
+    qle("encrypt", "--password-file", d / "pw", *CHEAP, d / "in", d / "p.qle")
     messages = set()
     for args in (("-k", other, d / "k.qle"), ("--password-file", d / "pw", d / "k.qle"),
                  ("-k", key, d / "p.qle")):
@@ -256,23 +263,96 @@ def wrong_credentials(d):
     (d / "bad.key").write_text("QLE1SEC_not-a-real-key\n")
     qle("decrypt", "-k", d / "bad.key", d / "k.qle", d / "o", ok=False)
     qle("encrypt", "-r", "QLE1PUB_AAAA", d / "in", d / "x.qle", ok=False)
+    qle("encrypt", "-r", "QLE2PUB_AAAA", d / "in", d / "x.qle", ok=False)
     return "one identical message for every decryption failure"
 
 
 @scenario
 def key_rotation(d):
-    """Key rotation: re-encrypt an archive from an old key to a new one"""
+    """Key rotation: re-encrypt an archive from an old key to a new one, without a plaintext copy on disk"""
     old, old_pub = keypair(d, "old")
     new, new_pub = keypair(d, "new")
     (d / "in").write_bytes(os.urandom(200_000))
     qle("encrypt", "-r", old_pub, d / "in", d / "archive-old.qle")
-    qle("decrypt", "-k", old, d / "archive-old.qle", d / "plain.tmp")
-    qle("encrypt", "-r", new_pub, d / "plain.tmp", d / "archive-new.qle")
-    os.remove(d / "plain.tmp")
+    qle("reencrypt", "-k", old, "-r", new_pub, d / "archive-old.qle", d / "archive-new.qle")
     qle("decrypt", "-k", new, d / "archive-new.qle", d / "out")
     assert (d / "out").read_bytes() == (d / "in").read_bytes()
     qle("decrypt", "-k", old, d / "archive-new.qle", d / "o2", ok=False)
-    return "old key no longer opens the re-encrypted archive"
+    # A damaged archive is refused and leaves nothing behind.
+    bad = bytearray((d / "archive-old.qle").read_bytes())
+    bad[-20] ^= 1
+    (d / "bad.qle").write_bytes(bad)
+    qle("reencrypt", "-k", old, "-r", new_pub, d / "bad.qle", d / "bad-new.qle", ok=False)
+    assert not (d / "bad-new.qle").exists() and not leftovers(d)
+    return "old key no longer opens the re-encrypted archive; a damaged one is refused"
+
+
+@scenario
+def version_1_migration(d):
+    """Version 1 files: still read and written on request, and migrated to version 2"""
+    key, pub = keypair(d, "me")
+    pub1 = qle("pub", "--format", 1, key)
+    assert pub.startswith("QLE2PUB_") and pub1.startswith("QLE1PUB_")
+    assert qle("sigpub", key).startswith("QLE2SIG_") and qle("sigpub", "--format", 1, key).startswith("QLE1SIG_")
+    assert "writes version 2" in qle("--version")
+    (d / "in").write_bytes(os.urandom(100_000))
+    # Version 1 keys need --format 1; the advice says so.
+    r = subprocess.run([BIN, "encrypt", "-r", pub1, str(d / "in"), str(d / "x.qle")], capture_output=True, text=True)
+    assert r.returncode != 0 and "--format 1" in r.stderr, r.stderr
+    qle("encrypt", "--format", 1, "-r", pub1, "--sign", key, d / "in", d / "old.qle")
+    assert (d / "old.qle").read_bytes()[:4] == b"QLE1"
+    (d / "me1.sig").write_text(qle("sigpub", "--format", 1, key) + "\n")
+    (d / "me2.sig").write_text(qle("sigpub", key) + "\n")
+    qle("decrypt", "-k", key, "--from", d / "me1.sig", d / "old.qle", d / "out1")
+    assert (d / "out1").read_bytes() == (d / "in").read_bytes()
+    # The version 2 signing key does not vouch for a version 1 file.
+    qle("decrypt", "-k", key, "--from", d / "me2.sig", d / "old.qle", d / "out2", ok=False)
+    # Migration: the same key, now as version 2, signed again.
+    qle("reencrypt", "-k", key, "--from", d / "me1.sig", "-r", pub, "--sign", key, d / "old.qle", d / "new.qle")
+    assert (d / "new.qle").read_bytes()[:4] == b"QLE2"
+    qle("decrypt", "-k", key, "--from", d / "me2.sig", d / "new.qle", d / "out3")
+    assert (d / "out3").read_bytes() == (d / "in").read_bytes()
+    # Password files of version 1 use PBKDF2; version 2 refuses PBKDF2 settings.
+    (d / "pw").write_text(STRONG_PASSWORD + "\n")
+    qle("encrypt", "--format", 1, "--password-file", d / "pw", "--iterations", 600000, d / "in", d / "p1.qle")
+    qle("encrypt", "--password-file", d / "pw", "--iterations", 600000, d / "in", d / "p2.qle", ok=False)
+    qle("reencrypt", "--password-file", d / "pw", "--new-password-file", d / "pw", *CHEAP, d / "p1.qle", d / "p2.qle")
+    qle("decrypt", "--password-file", d / "pw", d / "p2.qle", d / "out4")
+    assert (d / "out4").read_bytes() == (d / "in").read_bytes()
+    return "--format 1 round trip, version-matched senders, key and password files migrated to version 2"
+
+
+@scenario
+def new_passwords(d):
+    """New passwords: weak ones refused, generated passphrases accepted"""
+    (d / "in").write_bytes(b"data")
+    for weak in ("short", "password1234", "qwertyuiopasdf", "correcthorsebatterystaple", "Summer2026!Summer"):
+        (d / "pw").write_text(weak + "\n")
+        r = subprocess.run([BIN, "encrypt", "--password-file", str(d / "pw"), *map(str, CHEAP), str(d / "in"),
+                            str(d / "w.qle")], capture_output=True, text=True)
+        assert r.returncode != 0 and "qle passphrase" in r.stderr, (weak, r.stderr)
+        assert not (d / "w.qle").exists()
+    phrases = {qle("passphrase") for _ in range(5)}
+    assert len(phrases) == 5 and all(len(p.split("-")) == 6 for p in phrases)
+    longest = qle("passphrase", "--words", 12)
+    assert len(longest.split("-")) == 12 and len(longest.encode()) <= 128
+    qle("passphrase", "--words", 13, ok=False)
+    qle("passphrase", "--words", 4, ok=False)
+    (d / "pw").write_text(longest + "\n")
+    qle("encrypt", "--password-file", d / "pw", *CHEAP, d / "in", d / "ok.qle")
+    qle("decrypt", "--password-file", d / "pw", d / "ok.qle", d / "out")
+    assert (d / "out").read_bytes() == b"data"
+    # Reading is never refused for a weak password: the floor is for new ones.
+    (d / "weak").write_text("password1234\n")
+    try:
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "reference" / "python"))
+        import qle as ref
+        (d / "weak.qle").write_bytes(ref.encrypt(b"old", password=b"password1234", memory_mib=256, passes=1))
+        qle("decrypt", "--password-file", d / "weak", d / "weak.qle", d / "weak.out")
+        assert (d / "weak.out").read_bytes() == b"old"
+    except ImportError:
+        pass
+    return "5 weak passwords refused with advice; 6- and 12-word passphrases accepted"
 
 
 @scenario
@@ -331,19 +411,21 @@ def signed_delivery(d):
     (d / "other.pdf").write_bytes(os.urandom(3_000_000))
     qle("encrypt", "-r", bob_pub, "--sign", alice, d / "other.pdf", d / "o.qle")
     a, b = (d / "c.qle").read_bytes(), (d / "o.qle").read_bytes()
-    (d / "mix.qle").write_bytes(b[:-7235] + a[-7235:])
+    (d / "mix.qle").write_bytes(b[:-SIGNATURE_BLOCK] + a[-SIGNATURE_BLOCK:])
     qle("decrypt", "-k", bob, d / "mix.qle", d / "mix.out", ok=False)
     # Stripping the signature block must fail, even without --from.
-    (d / "strip.qle").write_bytes(a[:-7235])
+    (d / "strip.qle").write_bytes(a[:-SIGNATURE_BLOCK])
     qle("decrypt", "-k", bob, d / "strip.qle", d / "strip.out", ok=False)
     for name in ("m.out", "u.out", "mix.out", "strip.out"):
         assert not (d / name).exists(), name
     assert not leftovers(d)
     # Nobody without a recipient key can tell who signed: the block is encrypted,
-    # so Alice's public key does not appear in the file.
+    # so neither half of Alice's signing key appears in the file.
     import base64
-    alice_sig = base64.urlsafe_b64decode((d / "alice.sig").read_text().strip()[8:])
-    assert alice_sig[:64] not in a and len(alice_sig) == 2592
+    text = (d / "alice.sig").read_text().strip()[8:]
+    alice_sig = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))  # the key text has no padding
+    assert len(alice_sig) == 2689
+    assert alice_sig[:64] not in a and alice_sig[-97:] not in a
     return "verified sender, 4 forgeries refused, signer hidden from outsiders"
 
 

@@ -15,18 +15,18 @@ import qle
 OUT = pathlib.Path(__file__).resolve().parents[2] / "vectors"
 manifest = json.loads((OUT / "manifest.json").read_text())
 SEED_A, SEED_B, SEED_C = bytes(range(32)), bytes(range(32, 64)), bytes(range(64, 96))
-PUB_A, PUB_B = qle.public_key(SEED_A), qle.public_key(SEED_B)
+PUB_A, PUB_B = qle.public_key(SEED_A, version=1), qle.public_key(SEED_B, version=1)
 
 
 def add(name, data, expect, note, *, seed=None, psk=None, expect_sender=None, signed_by=None):
     (OUT / f"{name}.qle").write_bytes(data)
-    sender = qle.signing_public_key(expect_sender) if expect_sender else None
+    sender = qle.signing_public_key(expect_sender, version=1) if expect_sender else None
     try:
         got, who = qle.decrypt_verified(data, seed=seed, psk=psk, sender=sender)
     except qle.QLEError:
         got, who = None, None
     assert got == expect, name
-    assert who == (qle.signing_public_key(signed_by) if signed_by else None), name
+    assert who == (qle.signing_public_key(signed_by, version=1) if signed_by else None), name
     manifest["cases"] = [c for c in manifest["cases"] if c["name"] != name] + [{
         "name": name, "file": f"{name}.qle", "note": note,
         "seed": seed.hex() if seed else None, "password": None,
@@ -54,7 +54,7 @@ add("bad-psk-all-zero", body + mac + qle.seal_payload(payload_key, b"zero key"),
 # is the same as B writing a new unsigned file. A reader is protected only by
 # naming the sender it expects.
 original = b"Pay Bob 10."
-signed = qle.encrypt(original, recipients=[PUB_A, PUB_B], signer=SEED_C)
+signed = qle.encrypt(original, recipients=[PUB_A, PUB_B], signer=SEED_C, version=1)
 candidates, body_len = qle._recover_file_key(signed, signed[4], SEED_B, None)
 file_key = next(k for k in candidates
                 if qle.file_keys(k, None, signed[:body_len])[0] == signed[body_len:body_len + qle.MAC_LEN])
@@ -90,7 +90,7 @@ manifest["key_texts"] = [t for t in manifest["key_texts"] if t["note"] not in no
 
 # ---- Fingerprints -------------------------------------------------------------------
 for seed_hex, key in manifest["keys"].items():
-    key["fingerprint"] = qle.fingerprint(qle.public_key(bytes.fromhex(seed_hex)))
+    key["fingerprint"] = qle.fingerprint(qle.public_key(bytes.fromhex(seed_hex), version=1))
 
 (OUT / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
 print(len(manifest["cases"]), "cases,", len(manifest["key_texts"]), "key texts")

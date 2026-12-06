@@ -32,15 +32,20 @@ for t in V["mlkem1024_keygen"]:
     key = mlkem.MLKEM1024PrivateKey.from_seed_bytes(h(t["d"]) + h(t["z"]))
     check(key.public_key().public_bytes_raw() == h(t["ek"]), f"ML-KEM keygen {t['tcId']}")
 
-# Through QLE's own public-key parser: a valid P-384 point followed by the NIST key.
-point = qle.public_key(bytes(32))[:qle.EC_PK_LEN]
+# Through QLE's own public-key parsers: a valid P-384 point followed by the NIST
+# key, and in version 2 also by a FrodoKEM key (any 21520 bytes are valid).
+point = qle.public_key(bytes(32), version=1)[:qle.EC_PK_LEN]
+frodo = qle.public_key(bytes(32), version=2)[qle.EC_PK_LEN + qle.KEM_PK_LEN:]
 for t in V["mlkem1024_encapsulation_key_check"]:
-    try:
-        qle.parse_public(point + h(t["ek"]))
-        accepted = True
-    except ValueError:
-        accepted = False
-    check(accepted == t["testPassed"], f"ML-KEM key check {t['tcId']} ({t['reason']})")
+    for version, parse, key in ((1, qle.parse_public, point + h(t["ek"])),
+                                (2, qle.parse_public2, point + h(t["ek"]) + frodo)):
+        try:
+            parse(key)
+            accepted = True
+        except ValueError:
+            accepted = False
+        check(accepted == t["testPassed"],
+              f"ML-KEM key check {t['tcId']} ({t['reason']}), version {version} parser")
 
 for t in V["mldsa87_keygen"]:
     key = mldsa.MLDSA87PrivateKey.from_seed_bytes(h(t["seed"]))

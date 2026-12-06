@@ -11,6 +11,10 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 qle = { path = ".." }
 
+# FrodoKEM and Argon2id are too slow unoptimised.
+[profile.release]
+debug = 1
+
 [[bin]]
 name = "decrypt"
 path = "fuzz_targets/decrypt.rs"
@@ -21,6 +25,13 @@ bench = false
 [[bin]]
 name = "keys"
 path = "fuzz_targets/keys.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "roundtrip"
+path = "fuzz_targets/roundtrip.rs"
 test = false
 doc = false
 bench = false

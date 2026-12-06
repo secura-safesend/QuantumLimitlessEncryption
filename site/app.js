@@ -61,6 +61,8 @@ for (const tab of document.querySelectorAll("[data-mode]")) {
     for (const t of document.querySelectorAll("[data-mode]")) t.setAttribute("aria-pressed", t === tab);
     $("key-fields").hidden = mode !== "key";
     $("password-fields").hidden = mode !== "password";
+    // Start fetching the password checker now, so it is ready when needed.
+    if (mode === "password") call("loadPolicy").catch(() => {});
   });
 }
 
@@ -80,6 +82,21 @@ $("reveal").addEventListener("click", () => {
   $("reveal").textContent = hidden ? "Show" : "Hide";
   $("reveal").setAttribute("aria-label", hidden ? "Show secret key" : "Hide secret key");
 });
+
+// ---- Passphrase ----------------------------------------------------------------
+$("suggest").addEventListener("click", () =>
+  busy($("suggest"), "password-status", "Choosing words…", async () => {
+    const { phrase, bits } = await call("passphrase", { words: 6 });
+    const field = $("password");
+    field.value = phrase;
+    field.type = "text";
+    status(
+      "password-status",
+      `Six words chosen at random in this tab (${bits.toFixed(0)} bits). Write it down: nobody can recover a forgotten password.`,
+      "good",
+    );
+  }),
+);
 
 // ---- Encrypt -------------------------------------------------------------------
 let sealed = null;
@@ -115,8 +132,8 @@ $("encrypt").addEventListener("click", () =>
     } else {
       const password = $("password").value.normalize("NFC");
       if (!password) throw new Error("Enter a password first.");
-      // The same floor as the command-line tool. The format itself sets none.
-      if ([...password].length < 12) throw new Error("Use a password of at least 12 characters.");
+      // The worker refuses a password below the command-line tool's floor.
+      status("encrypt-status", "Stretching the password (Argon2id, 256 MiB)…");
       sealed = await call("encryptPassword", { data, password });
     }
     const ms = performance.now() - started;
@@ -183,7 +200,7 @@ $("decrypt").addEventListener("click", () =>
       : result.signer === mine
         ? "Signature valid: signed by the secret key above."
         : `Signature valid: signed by a key with fingerprint ${result.signer}. Check that fingerprint with the sender.`;
-    status("decrypt-status", `Decrypted and verified ${bytesLabel(result.data.length)}. ${who}`, "good");
+    status("decrypt-status", `Decrypted and verified ${bytesLabel(result.data.length)} (format version ${result.version}). ${who}`, "good");
   }),
 );
 
