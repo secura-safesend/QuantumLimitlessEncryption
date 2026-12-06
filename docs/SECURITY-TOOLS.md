@@ -29,7 +29,7 @@ changes.
 | How much the tests check | cargo-llvm-cov (coverage), cargo-mutants (mutation testing) | Yes |
 | Proofs | Kani (model checking of Rust), hax with F\* (as for libcrux), Tamarin and ProVerif (protocols), CryptoVerif and EasyCrypt (computational proofs) | No |
 | Known vulnerabilities in dependencies | cargo-audit, cargo-deny, osv-scanner, pip-audit, npm audit; cargo-vet for audited supply chains | All but cargo-vet, in CI |
-| Static analysis | Clippy with extra lints, semgrep, CodeQL, bandit and ruff (Python) | Clippy, semgrep, bandit and ruff. Not CodeQL |
+| Static analysis | Clippy with extra lints, semgrep, CodeQL, bandit and ruff (Python) | Clippy, semgrep, bandit and ruff. CodeQL runs on the repository through GitHub, but not on the Rust, and its results could not be read here (section 2.5) |
 | CI and supply chain | zizmor, actionlint, OpenSSF Scorecard | zizmor and actionlint. Scorecard is for the owner to run (section 4) |
 | Secrets committed by mistake | gitleaks | Yes, over the whole history |
 | Shell scripts | ShellCheck | Yes |
@@ -150,6 +150,8 @@ that commit, catches it, as the final run confirms.
 | bandit | 1.9.4 | `reference/python`, `tests`, `challenge` | 162 findings, 161 low and 1 medium (below) |
 | ruff | 0.16.9 | the same | 242 findings with the security, bug and pylint rules (below) |
 | Clippy | 0.1.97 | the library and the tool, with nine extra lints | 165 warnings (below) |
+| CodeQL | GitHub's default setup, default queries | the workflows, the JavaScript and the Python, weekly and on every push to main; not the Rust | not readable from this review (below) |
+| Dependabot alerts | GitHub | the dependencies GitHub's dependency graph finds in the repository | none, open or closed |
 
 **zizmor.** The first run, before commit `8ac3404`, reported 11 findings; 7 were fixed
 there (6 `anonymous-definition`, 1 `concurrency-limits`). The 4 left are real: the
@@ -221,6 +223,16 @@ sections, and 25 others. They were not read one by one. The 84 indexing and arit
 sites are where a length mistake would be; Rust checks every index, and QLE's release
 profile keeps overflow checks on, so such a mistake stops the program instead of reading
 or writing the wrong memory. They are the natural targets for Kani (section 4).
+
+**CodeQL and Dependabot** are GitHub's own scanners, set up on the repository rather
+than run by this review. GitHub's default CodeQL setup has been on since 4 December 2026 and
+runs the default queries weekly and on every push to main. It analyses the workflows,
+the JavaScript and the Python, but not the Rust, which holds all of the cryptography,
+although CodeQL has supported Rust in default setup since October 2025. Its results are
+in the repository's Security tab, which this review's access to GitHub does not reach,
+so they are not counted here (section 4). Dependabot, which matches the dependency
+graph against GitHub's advisory database, has raised no alert, open or closed: the same
+answer as the scanners above.
 
 ### 2.6 Checks written for the audit
 
@@ -307,7 +319,9 @@ In rough order of value:
 9. **cargo-vet**, to record who has audited each pinned crate.
 10. **Mutation testing of the rest of the library**: `lib.rs` outside `decrypt_streaming`,
     `keys.rs`, `payload.rs` and `util.rs` (about 390 mutants), and the tool (about 530).
-11. **CodeQL**, which supports Rust and is free for public repositories.
+11. **CodeQL on the Rust.** GitHub's default setup already analyses the workflows, the
+    JavaScript and the Python (section 2.5). Add Rust to its languages in the
+    repository's code security settings, and read its alerts, which this review could not.
 12. **Miri on more tests**, in a scheduled job: it is too slow for every push.
 
 ## 5. Repeating the runs
@@ -437,7 +451,10 @@ Tools and methods:
 - [zizmor](https://docs.zizmor.sh/); [actionlint](https://github.com/rhysd/actionlint);
   [OpenSSF Scorecard](https://github.com/ossf/scorecard);
   [ShellCheck](https://www.shellcheck.net/); [semgrep](https://semgrep.dev/);
-  [CodeQL](https://codeql.github.com/); [gitleaks](https://github.com/gitleaks/gitleaks);
+  [CodeQL](https://codeql.github.com/),
+  [its Rust support](https://github.blog/changelog/2025-10-14-codeql-scanning-rust-and-c-c-without-builds-is-now-generally-available/)
+  and [its default setup](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/configure-code-scanning/configure-code-scanning);
+  [gitleaks](https://github.com/gitleaks/gitleaks);
   [bandit](https://bandit.readthedocs.io/); [ruff](https://docs.astral.sh/ruff/)
 
 What verified code has still got wrong:
