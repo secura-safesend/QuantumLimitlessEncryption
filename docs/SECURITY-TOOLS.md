@@ -12,8 +12,9 @@ found nothing it was built to find. An external audit is still needed:
 Unless stated otherwise, the runs were against commit `5b89d24`. The changes made
 after those runs are listed in section 3: a fix for a race in the tool's handling of
 interrupts, a new constant-time check, a guard in two Python scripts and one character
-written as an escape. The Rust tests, the constant-time harness, the Python checks and
-the end-to-end and interop tests were run again on the tree with those changes.
+written as an escape. The Rust tests, the constant-time harness, mutation testing, the
+Python checks and the end-to-end and interop tests were run again on the tree with those
+changes.
 
 ## 1. What reviewers use, and what was run
 
@@ -105,12 +106,32 @@ end-to-end and interop runs: 93.73% of lines (130 of 2,073 missed), 92.43% of re
 such as `<` for `<=` or a deleted `!`; a mutant that every test still passes points at
 behaviour no test checks.
 
-The signature code (`sign.rs`) and the key wrap (`wrap.rs`), before commit `2c85c41`:
-95 mutants. The tests caught 64; 30 did not compile; 1 survived:
+On the final library code: the signature code (`sign.rs`), the key wrap (`wrap.rs`) and
+the decryption function (`decrypt_streaming` in `lib.rs`, which reads the header, checks
+the recipient count and the password parameters, compares the stanzas' file keys, and
+checks the header MAC and the signature). 133 mutants, run two at a time against the
+library's unit tests and the `vectors` and `robustness` tests, in 55 minutes:
+
+| Code | Mutants | Caught | Caught by timing out | Did not compile | Survived |
+|---|---|---|---|---|---|
+| `sign.rs` | 20 | 19 | 0 | 1 | 0 |
+| `wrap.rs` | 63 | 40 | 0 | 23 | 0 |
+| `decrypt_streaming` | 50 | 46 | 2 | 1 | 1 |
+
+The survivor turns `FLAG_PSK | FLAG_SIGNED` into `FLAG_PSK ^ FLAG_SIGNED` (`src/lib.rs`
+line 470). The flags are 0x01 and 0x02, so both give 0x03, and no test can tell them
+apart. The two that timed out switch off the check of the password parameters (line
+508): random inputs of the robustness tests with hostile parameters then ran their full
+password stretching, and the tests did not finish within the 324-second limit (one of the
+two also failed a test outright). The three mutants of the new comparison
+of the stanzas' file keys (lines 528 and 529) are caught: by the vectors whose stanzas
+disagree, by the robustness test with the most recipients, and, for the one that refuses
+every file, by most of the tests.
+
+An earlier run on `sign.rs` and `wrap.rs`, before commit `2c85c41`, left one survivor:
 `replace || with && in verify` at `src/sign.rs` line 74, a length check in signature
-verification that no test reached. A unit test added in `2c85c41`
-(`wrong_lengths_are_refused`) now catches it. The run took 43 minutes, two at a time, with
-the library's unit tests and the `vectors` and `robustness` tests.
+verification that no test reached. The unit test `wrong_lengths_are_refused`, added in
+that commit, catches it, as the final run confirms.
 
 ### 2.5 Dependencies, CI, secrets and static analysis
 
@@ -284,8 +305,8 @@ In rough order of value:
    verified specifications or proofs, and a verified HPKE library reused AES-GCM nonces.
 8. **Continuous fuzzing** with a kept corpus (OSS-Fuzz or ClusterFuzzLite).
 9. **cargo-vet**, to record who has audited each pinned crate.
-10. **Mutation testing of the rest of the library**: `lib.rs`, `keys.rs`, `payload.rs` and
-    `util.rs` (about 440 mutants), and the tool (about 530).
+10. **Mutation testing of the rest of the library**: `lib.rs` outside `decrypt_streaming`,
+    `keys.rs`, `payload.rs` and `util.rs` (about 390 mutants), and the tool (about 530).
 11. **CodeQL**, which supports Rust and is free for public repositories.
 12. **Miri on more tests**, in a scheduled job: it is too slow for every push.
 
@@ -360,7 +381,7 @@ mkdir -p /tmp/mutants && ln -sfn "$PWD/vectors" /tmp/mutants/vectors
 ```
 
 ```bash
-cd rust && TMPDIR=/tmp/mutants cargo mutants --file src/sign.rs --file src/wrap.rs -j 2 --profile release -- --lib --test vectors --test robustness
+cd rust && TMPDIR=/tmp/mutants cargo mutants --file src/sign.rs --file src/wrap.rs --file src/lib.rs --re '^src/(sign|wrap)\.rs|decrypt_streaming' -j 2 --profile release -- --lib --test vectors --test robustness
 ```
 
 The interrupt race (section 2.7), on Linux with a C compiler. Without

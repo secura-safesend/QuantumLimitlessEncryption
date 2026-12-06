@@ -161,7 +161,10 @@ and has not been reviewed independently.
   password stretching.
 - Mutation testing (`cargo-mutants` 27.1.0) of the signature and key-wrap code: of 95
   mutants, 64 were caught by the tests, 30 did not compile, and one survived, a
-  length check in signature verification, now caught by a new unit test.
+  length check in signature verification, now caught by a new unit test. A second run
+  on the final code, adding the decryption function: of 133 mutants, 107 were caught
+  (2 of them by timing out), 25 did not compile, and the one survivor cannot change
+  behaviour (`^` for `|` between two different flag bits).
 - The constant-time harness has 25 checks. The new one, `decrypt-listed-twice`, opens a
   file that lists its reader twice: the comparison of the file keys a reader's stanzas
   give runs only when more than one stanza opens, so no other check reached it. As a
