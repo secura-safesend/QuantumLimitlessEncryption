@@ -117,7 +117,7 @@ Per file: `lib.rs` 551, `keys.rs` 323, `wrap.rs` 171, `payload.rs` 277, `sign.rs
 JavaScript in `site/pkg` (838 lines) and the two WebAssembly binaries beside it; the
 tests in `rust/tests` (1,060 lines); the fuzz targets (244); the constant-time harness
 (390); the Python check scripts `verify_vectors.py`, `verify_nist.py`,
-`verify_frodokem_kat.py` and `interop_test.py` (642); `tests/e2e.py` and
+`verify_frodokem_kat.py` and `interop_test.py` (643); `tests/e2e.py` and
 `tests/challenge_function_test.mjs` (818); the interrupt stress test in `tests/interrupt_race`
 (153, with its C shim); `rust/examples/bench.rs` (72);
 `challenge/make_challenge.py` (134); and shell scripts. The specification is prose:

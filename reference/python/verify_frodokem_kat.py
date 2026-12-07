@@ -50,21 +50,22 @@ class NistDrbg:
         self.key, self.v = bytes(32), bytes(16)
         self._update(entropy_input)
 
-    def _next_block(self) -> bytes:
-        self.v = ((int.from_bytes(self.v, "big") + 1) % 2**128).to_bytes(16, "big")
-        encryptor = Cipher(algorithms.AES(self.key), modes.ECB()).encryptor()
-        return encryptor.update(self.v) + encryptor.finalize()
+    def _next_blocks(self, count: int) -> bytes:
+        # rng.c adds 1 to V, a 128-bit big-endian counter, and encrypts it, once per block.
+        # AES in counter mode from V + 1, applied to zeros, gives the same blocks.
+        start = (int.from_bytes(self.v, "big") + 1) % 2**128
+        encryptor = Cipher(algorithms.AES(self.key), modes.CTR(start.to_bytes(16, "big"))).encryptor()
+        self.v = ((start + count - 1) % 2**128).to_bytes(16, "big")
+        return encryptor.update(bytes(16 * count)) + encryptor.finalize()
 
     def _update(self, provided_data: bytes | None):
-        temp = self._next_block() + self._next_block() + self._next_block()
+        temp = self._next_blocks(3)
         if provided_data is not None:
             temp = bytes(a ^ b for a, b in zip(temp, provided_data))
         self.key, self.v = temp[:32], temp[32:]
 
     def randombytes(self, length: int) -> bytes:
-        out = b""
-        while len(out) < length:
-            out += self._next_block()
+        out = self._next_blocks(-(-length // 16))
         self._update(None)
         return out[:length]
 

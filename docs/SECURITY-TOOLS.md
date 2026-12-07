@@ -29,7 +29,7 @@ changes.
 | How much the tests check | cargo-llvm-cov (coverage), cargo-mutants (mutation testing) | Yes |
 | Proofs | Kani (model checking of Rust), hax with F\* (as for libcrux), Tamarin and ProVerif (protocols), CryptoVerif and EasyCrypt (computational proofs) | No |
 | Known vulnerabilities in dependencies | cargo-audit, cargo-deny, osv-scanner, pip-audit, npm audit; cargo-vet for audited supply chains | All but cargo-vet, in CI |
-| Static analysis | Clippy with extra lints, semgrep, CodeQL, bandit and ruff (Python) | Clippy, semgrep, bandit and ruff. CodeQL runs on the repository through GitHub, but not on the Rust, and its results could not be read here (section 2.5) |
+| Static analysis | Clippy with extra lints, semgrep, CodeQL, bandit and ruff (Python) | Clippy, semgrep, bandit and ruff. CodeQL runs on the repository through GitHub, but not yet on the Rust; its alerts are sorted in section 2.5 |
 | CI and supply chain | zizmor, actionlint, OpenSSF Scorecard | zizmor and actionlint. Scorecard is for the owner to run (section 4) |
 | Secrets committed by mistake | gitleaks | Yes, over the whole history |
 | Shell scripts | ShellCheck | Yes |
@@ -150,7 +150,7 @@ that commit, catches it, as the final run confirms.
 | bandit | 1.9.4 | `reference/python`, `tests`, `challenge` | 162 findings, 161 low and 1 medium (below) |
 | ruff | 0.16.9 | the same | 242 findings with the security, bug and pylint rules (below) |
 | Clippy | 0.1.97 | the library and the tool, with nine extra lints | 165 warnings (below) |
-| CodeQL | GitHub's default setup, default queries | the workflows, the JavaScript and the Python, weekly and on every push to main; not the Rust | not readable from this review (below) |
+| CodeQL | GitHub's default setup, default queries | the workflows, the JavaScript, the Python and the C test shim, weekly and on every push to main; not the Rust | 4 alerts: 1 fixed, 3 test passwords (below) |
 | Dependabot alerts | GitHub | the dependencies GitHub's dependency graph finds in the repository | none, open or closed |
 
 **zizmor.** The first run, before commit `8ac3404`, reported 11 findings; 7 were fixed
@@ -185,9 +185,10 @@ in the two vector manifests, 5 labels in `gen_vectors_v2.py`, 4 SHA-256 commitme
 **bandit.** 135 are `assert` statements (B101); 22 are the test scripts starting
 processes (B603, B607, B404, B606), which is how they run the `qle` tool and `tar`; 3 are test
 passwords (B105); 1 is a `continue` in an exception handler of a vector generator's
-lenient reader (B112). The one medium finding (B305, `verify_frodokem_kat.py` line 55) is
+lenient reader (B112). The one medium finding (B305, `verify_frodokem_kat.py` line 55) was
 AES in ECB mode inside NIST's CTR_DRBG, which is how SP 800-90A defines it; it only
-regenerates the known-answer inputs.
+regenerates the known-answer inputs. CodeQL reported the same line (below). The DRBG now
+runs AES in counter mode, which gives the same blocks, so no tool flags it (section 3).
 
 The `assert` findings mattered once. `python -O` removes `assert` statements, and
 `tests/e2e.py` made 68 of its checks with them, so under `-O` (or with `PYTHONOPTIMIZE`
@@ -205,7 +206,7 @@ mostly style or repeats of bandit's. Those that could hide a bug were each read:
 - `B023`, `verify_vectors.py` lines 86 and 87: a function that uses the loop variable, but
   is called within the same pass of the loop. Correct.
 - `B905`, `zip()` without `strict=`: in `make_challenge.py` line 133 a shorter input would
-  make the comparison fail, not pass; in `verify_frodokem_kat.py` line 61 both inputs are
+  make the comparison fail, not pass; in `verify_frodokem_kat.py` line 64 both inputs are
   48 bytes by construction.
 - `RUF001`, `gen_added_vectors.py` line 255: a no-break space in a string, which is the
   point of that vector. It is now written as `\u00a0`, so an editor cannot silently
@@ -227,12 +228,22 @@ or writing the wrong memory. They are the natural targets for Kani (section 4).
 **CodeQL and Dependabot** are GitHub's own scanners, set up on the repository rather
 than run by this review. GitHub's default CodeQL setup has been on since 4 December 2026 and
 runs the default queries weekly and on every push to main. It analyses the workflows,
-the JavaScript and the Python, but not the Rust, which holds all of the cryptography,
-although CodeQL has supported Rust in default setup since October 2025. Its results are
-in the repository's Security tab, which this review's access to GitHub does not reach,
-so they are not counted here (section 4). Dependabot, which matches the dependency
-graph against GitHub's advisory database, has raised no alert, open or closed: the same
-answer as the scanners above.
+the JavaScript, the Python and, since 6 December, the C test shim, but not the Rust,
+which holds all of the cryptography, although CodeQL has supported Rust in default setup
+since October 2025 (section 4). This review's access to GitHub does not reach CodeQL's
+results, so the owner copied out the four alerts open on main on 7 December, all rated
+high and all in the Python:
+
+- "Use of a broken or weak cryptographic algorithm", `verify_frodokem_kat.py` line 56:
+  the ECB mode bandit also reported. Fixed (section 3).
+- "Clear-text storage of sensitive information", `interop_test.py` line 137 and
+  `tests/e2e.py` lines 277 and 347: each test writes its fixed test password, which is in
+  its own source, to a file in a temporary folder only its user can open, to test
+  `--password-file`. That is what the tests are for; these alerts are to be dismissed as
+  used in tests.
+
+Dependabot, which matches the dependency graph against GitHub's advisory database, has
+raised no alert, open or closed: the same answer as the scanners above.
 
 ### 2.6 Checks written for the audit
 
@@ -289,6 +300,11 @@ under a lock that the handler takes before it looks and keeps until the process 
 - The constant-time harness has a 25th check, `decrypt-listed-twice`. No check had
   reached the comparison of the file keys that a reader's stanzas give, added in commit
   `2c85c41`, since every other check's file lists its reader once (section 2.2).
+- The FrodoKEM known-answer check's copy of NIST's CTR_DRBG (`verify_frodokem_kat.py`)
+  runs AES in counter mode from V + 1, instead of encrypting each incremented V in ECB
+  mode. The blocks are the same: the 10 known answers still match, and so did 1,800
+  outputs of the old and new versions compared side by side, a third of the runs with
+  the counter wrapping past 2^128. Neither bandit nor CodeQL flags it now (section 2.5).
 
 The fixes from the earlier audits of this release are in commits `8ac3404` (website,
 server function and CI), `2c85c41` (library and tool) and `5b89d24` (vectors and the
@@ -320,8 +336,8 @@ In rough order of value:
 10. **Mutation testing of the rest of the library**: `lib.rs` outside `decrypt_streaming`,
     `keys.rs`, `payload.rs` and `util.rs` (about 390 mutants), and the tool (about 530).
 11. **CodeQL on the Rust.** GitHub's default setup already analyses the workflows, the
-    JavaScript and the Python (section 2.5). Add Rust to its languages in the
-    repository's code security settings, and read its alerts, which this review could not.
+    JavaScript, the Python and the C (section 2.5). Add Rust to its languages in the
+    repository's code security settings, then go through its Rust alerts.
 12. **Miri on more tests**, in a scheduled job: it is too slow for every push.
 
 ## 5. Repeating the runs

@@ -177,8 +177,11 @@ and has not been reviewed independently.
   semgrep, gitleaks, bandit, ruff, ShellCheck, and Clippy with nine extra lints. No
   dependency has a known vulnerability, and nothing secret is in the history. As a result,
   `tests/e2e.py` and `challenge/make_challenge.py` refuse to run under `python -O`, which
-  strips out the `assert` statements most of their checks rely on. Left for the
-  repository's owner: pinning four GitHub Actions to commit SHAs.
+  strips out the `assert` statements most of their checks rely on, and the FrodoKEM
+  known-answer check's copy of NIST's random generator runs AES in counter mode rather
+  than ECB, with the same output, which clears the one alert from GitHub's CodeQL that
+  was not a test password. Left for the repository's owner: pinning four GitHub
+  Actions to commit SHAs, and adding Rust to the languages CodeQL analyses.
 - New documents: the combiner's security argument
   ([`docs/COMBINER.md`](docs/COMBINER.md)), the migration plan
   ([`docs/MIGRATION.md`](docs/MIGRATION.md)), an advisory written in advance for the
