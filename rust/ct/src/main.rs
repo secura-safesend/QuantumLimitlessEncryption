@@ -249,18 +249,25 @@ fn run(check: &str) -> bool {
             public(shared.value());
         }
         "aes-gcm" => {
-            let key = Box::new([0x33u8; 32]);
+            // A random key and nonce: getrandom's bytes arrive marked secret.
+            let mut key = Box::new([0u8; 32]);
+            getrandom::fill(&mut key[..]).unwrap();
+            let mut nonce = [0u8; 12];
+            getrandom::fill(&mut nonce).unwrap();
+            public(&key[..]);
+            public(&nonce);
             let cipher = aes_gcm::Aes256Gcm::new_from_slice(&key[..]).unwrap();
-            let sealed = cipher.encrypt(&[0u8; 12].into(), Payload { msg: &[1u8; 100], aad: b"aad" }).unwrap();
+            let sealed = cipher.encrypt(&nonce.into(), Payload { msg: &[1u8; 100], aad: b"aad" }).unwrap();
             secret(&key[..]);
             let cipher = aes_gcm::Aes256Gcm::new_from_slice(&key[..]).unwrap();
-            let opened = cipher.decrypt(&[0u8; 12].into(), Payload { msg: &sealed, aad: b"aad" });
+            let opened = cipher.decrypt(&nonce.into(), Payload { msg: &sealed, aad: b"aad" });
             public(&opened);
             let opened = opened.unwrap();
             public(&opened[..]);
         }
         "hmac-hkdf" => {
-            let key = Box::new([0x44u8; 48]);
+            let mut key = Box::new([0u8; 48]);
+            getrandom::fill(&mut key[..]).unwrap();
             secret(&key[..]);
             let mut mac = <hmac::Hmac<Sha384> as hmac::KeyInit>::new_from_slice(&key[..]).unwrap();
             mac.update(b"header");

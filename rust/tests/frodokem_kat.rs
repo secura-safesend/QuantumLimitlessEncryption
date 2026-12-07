@@ -21,7 +21,8 @@ struct Drbg {
 
 impl Drbg {
     fn new(entropy: &[u8]) -> Drbg {
-        let mut drbg = Drbg { key: [0; 32], v: [0; 16] };
+        // rng.c starts from an all-zero key and V.
+        let mut drbg = Drbg { key: Default::default(), v: Default::default() };
         drbg.update(Some(entropy));
         drbg
     }

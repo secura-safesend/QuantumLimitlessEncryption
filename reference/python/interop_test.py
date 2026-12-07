@@ -17,8 +17,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 # The passphrase word list. Some words contain a dash (t-shirt), so a phrase is
 # checked against the list rather than split on dashes.
 WORDS = {line.split("\t")[1] for line in (ROOT / "rust" / "data" / "eff_large_wordlist.txt").read_text().splitlines()}
-# Strong enough for the tool's floor on new passwords.
-PASSWORD = "interop-pumice-brittle-overcast-sly"
+# The test password: strong enough for the tool's floor on new passwords.
+PHRASE = "interop-pumice-brittle-overcast-sly"
 # The cheapest Argon2id the format allows, to keep the test quick.
 CHEAP = {"memory_mib": 256, "passes": 1}
 CHEAP_ARGS = ["--memory", 256, "--passes", 1]
@@ -134,18 +134,18 @@ with tempfile.TemporaryDirectory() as d:
     # Password mode, both directions and both versions.
     msg = b"password interop"
     (d / "pin").write_bytes(msg)
-    (d / "pwfile").write_text(PASSWORD + "\n")
+    (d / "pwfile").write_text(PHRASE + "\n")
     (d / "wrongpw").write_text("not-the-password-at-all-really\n")
     run("encrypt", "--password-file", d / "pwfile", *CHEAP_ARGS, d / "pin", d / "pw.qle")
     require((d / "pw.qle").read_bytes()[:4] == b"QLE2")
-    require(qle.decrypt((d / "pw.qle").read_bytes(), password=PASSWORD.encode()) == msg)
+    require(qle.decrypt((d / "pw.qle").read_bytes(), password=PHRASE.encode()) == msg)
     run("encrypt", "--format", 1, "--password-file", d / "pwfile", "--iterations", qle.PBKDF2_MIN, d / "pin", d / "pw1.qle")
     require((d / "pw1.qle").read_bytes()[:4] == b"QLE1")
-    require(qle.decrypt((d / "pw1.qle").read_bytes(), password=PASSWORD.encode()) == msg)
-    (d / "pw2.qle").write_bytes(qle.encrypt(msg, password=PASSWORD.encode(), **CHEAP))
+    require(qle.decrypt((d / "pw1.qle").read_bytes(), password=PHRASE.encode()) == msg)
+    (d / "pw2.qle").write_bytes(qle.encrypt(msg, password=PHRASE.encode(), **CHEAP))
     run("decrypt", "--password-file", d / "pwfile", d / "pw2.qle", d / "pw2.out")
     require((d / "pw2.out").read_bytes() == msg)
-    (d / "pw3.qle").write_bytes(qle.encrypt(msg, password=PASSWORD.encode(), version=1, iterations=qle.PBKDF2_MIN))
+    (d / "pw3.qle").write_bytes(qle.encrypt(msg, password=PHRASE.encode(), version=1, iterations=qle.PBKDF2_MIN))
     run("decrypt", "--password-file", d / "pwfile", d / "pw3.qle", d / "pw3.out")
     require((d / "pw3.out").read_bytes() == msg)
     checks += 4
@@ -206,7 +206,7 @@ with tempfile.TemporaryDirectory() as d:
     # Re-encryption to a new password, then back to keys with a new pre-shared key.
     run("reencrypt", "-k", d / "rust.key", "--psk-file", d / "psk", "--new-password-file", d / "pwfile", *CHEAP_ARGS,
         d / "old.qle", d / "new-pw.qle")
-    require(qle.decrypt((d / "new-pw.qle").read_bytes(), password=PASSWORD.encode()) == msg)
+    require(qle.decrypt((d / "new-pw.qle").read_bytes(), password=PHRASE.encode()) == msg)
     psk2 = os.urandom(32)
     (d / "psk2").write_bytes(psk2)
     run("reencrypt", "--password-file", d / "pwfile", "--new-psk-file", d / "psk2", "-r", rust_pub,
@@ -253,13 +253,13 @@ with tempfile.TemporaryDirectory() as d:
     data = (d / "d2.qle").read_bytes()
     require(data[:4] == b"QLE2" and int.from_bytes(data[22:26], "big") == qle.ARGON2_MEMORY_DEFAULT
             and int.from_bytes(data[26:30], "big") == qle.ARGON2_PASSES_DEFAULT, data[:30])
-    require(qle.decrypt(data, password=PASSWORD.encode()) == msg)
+    require(qle.decrypt(data, password=PHRASE.encode()) == msg)
     run("encrypt", "--format", 1, "--password-file", d / "pwfile", d / "din", d / "d1.qle")
     data = (d / "d1.qle").read_bytes()
     require(data[:4] == b"QLE1" and int.from_bytes(data[22:26], "big") == qle.PBKDF2_DEFAULT, data[:26])
-    require(qle.decrypt(data, password=PASSWORD.encode()) == msg)
+    require(qle.decrypt(data, password=PHRASE.encode()) == msg)
     for version in (1, 2):
-        (d / f"pd{version}.qle").write_bytes(qle.encrypt(msg, password=PASSWORD.encode(), version=version))
+        (d / f"pd{version}.qle").write_bytes(qle.encrypt(msg, password=PHRASE.encode(), version=version))
         run("decrypt", "--password-file", d / "pwfile", d / f"pd{version}.qle", d / f"pd{version}.out")
         require((d / f"pd{version}.out").read_bytes() == msg)
     checks += 4

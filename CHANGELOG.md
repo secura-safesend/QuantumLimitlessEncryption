@@ -181,10 +181,11 @@ and has not been reviewed independently.
   known-answer check's copy of NIST's random generator runs AES in counter mode rather
   than ECB, with the same output, which clears the one alert from GitHub's CodeQL that
   was not a test password. CodeQL now analyses the Rust as well; its 18 alerts there
-  are fixed test values, a counter nonce and a buffer filled with random bytes on the next
-  line, none of them a fault ([`docs/SECURITY-TOOLS.md`](docs/SECURITY-TOOLS.md), section
-  2.5). Left for the repository's owner: pinning four GitHub Actions to commit SHAs, and
-  dismissing CodeQL's alerts.
+  were fixed test values, a counter nonce and a buffer filled with random bytes on the next
+  line, none of them a fault. The code at each was rewritten so that CodeQL no longer
+  reports it, without changing any file QLE writes
+  ([`docs/SECURITY-TOOLS.md`](docs/SECURITY-TOOLS.md), section 2.5). Left for the
+  repository's owner: pinning four GitHub Actions to commit SHAs.
 - New documents: the combiner's security argument
   ([`docs/COMBINER.md`](docs/COMBINER.md)), the migration plan
   ([`docs/MIGRATION.md`](docs/MIGRATION.md)), an advisory written in advance for the

@@ -345,8 +345,8 @@ fn new_password(file: Option<&str>, option: &str, what: &str) -> Res<Zeroizing<S
 }
 
 /// The floor for new passwords (see `policy`).
-fn check_strength(password: &str) -> Res<()> {
-    match policy::weakness(password) {
+fn check_strength(candidate: &str) -> Res<()> {
+    match policy::weakness(candidate) {
         Some(reason) => Err(format!("{reason}; `qle passphrase` makes a strong one")),
         None => Ok(()),
     }

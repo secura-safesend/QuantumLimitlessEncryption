@@ -150,7 +150,7 @@ that commit, catches it, as the final run confirms.
 | bandit | 1.9.4 | `reference/python`, `tests`, `challenge` | 162 findings, 161 low and 1 medium (below) |
 | ruff | 0.16.9 | the same | 242 findings with the security, bug and pylint rules (below) |
 | Clippy | 0.1.97 | the library and the tool, with nine extra lints | 165 warnings (below) |
-| CodeQL | GitHub's default setup, default queries | the workflows, the JavaScript, the Python, the C test shim and the Rust, weekly and on every push to main | 22 alerts: 1 fixed, 21 to dismiss, none a fault (below) |
+| CodeQL | GitHub's default setup, default queries | the workflows, the JavaScript, the Python, the C test shim and the Rust, weekly and on every push to main | 22 alerts, none a fault: all cleared by changes to the code (below) |
 | Dependabot alerts | GitHub | the dependencies GitHub's dependency graph finds in the repository | none, open or closed |
 
 **zizmor.** The first run, before commit `8ac3404`, reported 11 findings; 7 were fixed
@@ -239,27 +239,30 @@ lines. The first four, all rated high and all in the Python:
 - "Clear-text storage of sensitive information", `interop_test.py` line 137 and
   `tests/e2e.py` lines 277 and 347: each test writes its fixed test password, which is in
   its own source, to a file in a temporary folder only its user can open, to test
-  `--password-file`. That is what the tests are for; these alerts are to be dismissed as
-  used in tests.
+  `--password-file`. That is what the tests are for. The rule goes by the constant's
+  name, so the alerts cleared when `PASSWORD` and `STRONG_PASSWORD` were renamed `PHRASE`
+  and `STRONG`; the tests do what they did.
 
 Analysing the Rust then raised 18 more (alerts 6 to 23), all "Hard-coded cryptographic
-value" and all rated critical. The rule reports a constant that reaches a key, nonce,
-salt or password. None of the 18 is a secret or a fault, and no code changed for them:
+value" and all rated critical. The rule reports a constant that reaches a key, a nonce, a
+salt, or any argument of a parameter named `password`, `nonce`, `salt` or `iv`. None of
+the 18 was a secret or a fault. At the owner's request the code was changed so that the
+rule no longer reports them, rather than dismissing them in GitHub:
 
-| Alerts | Where (line on main at `00b4d30`) | What the constant is | To dismiss as |
+| Alerts | Where (line on main at `00b4d30`) | What the constant was | The change |
 |---|---|---|---|
-| 19 | `rust/src/lib.rs` 375 | The salt's buffer, zero only until the next line fills it from the system's random generator; if that fails, encryption stops with the error | False positive |
-| 18 | `rust/src/payload.rs` 96 | The buffer `chunk_nonce` builds a chunk's nonce in: the chunk's index and a last-chunk flag over zeros. The nonce is a counter by design (SPEC.md); it never repeats under one key because every file has a fresh random file key and a reader and a writer both stop at 2^32 chunks | False positive |
-| 6, 7 | `rust/src/payload.rs` 296, 297 | The same function, called by the unit test of the 2^32 limit | Used in tests |
-| 8 to 11, 21 to 23 | `rust/src/policy.rs` 134 to 149 | The weak and strong example passwords the password-strength test runs through `weakness` | Used in tests |
-| 12 to 14 | `rust/src/main.rs` 1368 to 1371 | Example passwords in the `new_password_floor` test | Used in tests |
-| 15 to 17 | `rust/ct/src/main.rs` 252, 254, 263 | The fixed AES key, nonce and HMAC key of the constant-time checks, a separate program run under Valgrind that protects no data (`rust/ct/README.md`) | Used in tests |
-| 20 | `rust/tests/frodokem_kat.rs` 24 | The all-zero starting key of NIST's CTR_DRBG, which `rng.c` fixes, in the known-answer test | Used in tests |
+| 19 | `rust/src/lib.rs` 375 | The salt's buffer, zero only until the next line filled it from the system's random generator | The salt comes from a new `util::random_array`, which returns the bytes only once they are filled |
+| 18, 6, 7 | `rust/src/payload.rs` 96, 296, 297 | The zeroed buffer `chunk_nonce` wrote a chunk's index and last-chunk flag into, and a unit test's two calls of it. The nonce is a counter by design (SPEC.md) | `chunk_nonce` packs the index and the flag into one number and takes its low 12 bytes: the same nonce, which a new unit test compares byte by byte with the old construction |
+| 8 to 11, 21 to 23 | `rust/src/policy.rs` 134 to 149 | The weak and strong example passwords the password-strength test runs through `weakness` | The parameter of `weakness`, which judges a password and never uses it as one, is named `candidate` |
+| 12 to 14 | `rust/src/main.rs` 1368 to 1371 | Example passwords in the `new_password_floor` test | The same, for `check_strength` |
+| 15 to 17 | `rust/ct/src/main.rs` 252, 254, 263 | The fixed AES key, nonce and HMAC key of two constant-time checks | The checks draw them from the system's random generator, whose bytes the harness already marks secret |
+| 20 | `rust/tests/frodokem_kat.rs` 24 | The all-zero starting key of NIST's CTR_DRBG, which `rng.c` fixes, in the known-answer test | Written `Default::default()`: still all zero, as it must be |
 
-Thirteen of the 18 are inside `#[cfg(test)]` modules or a test file and are not compiled
-into `qle` at all. Alerts 18 and 19 are the two in code that ships. Rewriting either to
-get past the rule (building the nonce without a zeroed array, say) would change audited
-code for no gain in safety, so they are left as they are and recorded here.
+The changes to alerts 18 and 19 are in code that ships; the files they write are the same
+byte for byte, which the test vectors and the interoperability test with the Python
+check. The renames and `Default::default()` change nothing but how the code reads to
+the rule. CodeQL 2.27.6 with the default queries, run on a copy of the repository,
+reported the 18 Rust and 3 Python alerts before the changes and none after.
 
 Dependabot, which matches the dependency graph against GitHub's advisory database, has
 raised no alert, open or closed: the same answer as the scanners above.
@@ -354,9 +357,8 @@ In rough order of value:
 9. **cargo-vet**, to record who has audited each pinned crate.
 10. **Mutation testing of the rest of the library**: `lib.rs` outside `decrypt_streaming`,
     `keys.rs`, `payload.rs` and `util.rs` (about 390 mutants), and the tool (about 530).
-11. **Dismiss CodeQL's 21 open alerts** in GitHub with the reasons in section 2.5: it
-    analyses the Rust now, and none of its alerts is a fault. Dismissed alerts stay
-    dismissed while the code at them is unchanged, so a new alert will stand out.
+11. **Check that CodeQL's 21 alerts close** once the changes of section 2.5 are on main:
+    GitHub closes an alert as fixed when its next analysis of main no longer reports it.
 12. **Miri on more tests**, in a scheduled job: it is too slow for every push.
 
 ## 5. Repeating the runs

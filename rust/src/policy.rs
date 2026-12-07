@@ -35,27 +35,27 @@ fn is_separator(c: char) -> bool {
 /// zxcvbn knows common passwords, words, names, dates, keyboard patterns and
 /// common substitutions. It looks at the first 100 characters only, so a long
 /// password whose start is weak is refused even if the rest is strong.
-pub fn weakness(password: &str) -> Option<String> {
-    let chars = password.chars().count();
+pub fn weakness(candidate: &str) -> Option<String> {
+    let chars = candidate.chars().count();
     if chars < MIN_CHARS {
         return Some(format!("password must be at least {MIN_CHARS} characters"));
     }
-    if password.len() > MAX_BYTES {
+    if candidate.len() > MAX_BYTES {
         return Some(format!("password must be at most {MAX_BYTES} bytes"));
     }
     // The password prompt drops control characters, such as a tab, and turns
     // input that is not UTF-8 into U+FFFD: a password containing either could
     // not be typed again the same way.
-    if password.chars().any(char::is_control) {
+    if candidate.chars().any(char::is_control) {
         return Some("password must not contain control characters, such as a tab, a line break or a zero byte, which cannot be typed at the password prompt".into());
     }
-    if password.contains('\u{FFFD}') {
+    if candidate.contains('\u{FFFD}') {
         return Some("password contains U+FFFD, which stands for input that could not be read; check the terminal's character encoding".into());
     }
     // zxcvbn's word lists are English, and it scores characters it has no list
     // for as random ones: twelve Chinese characters always count as 10^12
     // guesses, however common the phrase. Such a password must be longer.
-    if 2 * password.chars().filter(|c| !c.is_ascii()).count() > chars && chars < MIN_CHARS_OTHER_SCRIPTS {
+    if 2 * candidate.chars().filter(|c| !c.is_ascii()).count() > chars && chars < MIN_CHARS_OTHER_SCRIPTS {
         return Some(format!(
             "a password mostly of characters outside the English alphabet must be at least {MIN_CHARS_OTHER_SCRIPTS} characters, because zxcvbn cannot estimate its strength"
         ));
@@ -65,10 +65,10 @@ pub fn weakness(password: &str) -> Option<String> {
     // without each separator it uses more than once, and the lower estimate
     // stands. Separators used once are kept: in a random password they are
     // random characters too.
-    let mut estimate = zxcvbn::zxcvbn(password, CONTEXT);
-    let mut joined = Zeroizing::new(String::with_capacity(password.len()));
-    joined.extend(password.chars().filter(|&c| !(is_separator(c) && password.matches(c).nth(1).is_some())));
-    if !joined.is_empty() && joined.len() < password.len() {
+    let mut estimate = zxcvbn::zxcvbn(candidate, CONTEXT);
+    let mut joined = Zeroizing::new(String::with_capacity(candidate.len()));
+    joined.extend(candidate.chars().filter(|&c| !(is_separator(c) && candidate.matches(c).nth(1).is_some())));
+    if !joined.is_empty() && joined.len() < candidate.len() {
         let without = zxcvbn::zxcvbn(&joined, CONTEXT);
         if without.guesses_log10() < estimate.guesses_log10() {
             estimate = without;

@@ -93,10 +93,10 @@ impl ChunkCipher {
 }
 
 pub(crate) fn chunk_nonce(index: u64, last: bool) -> [u8; 12] {
-    let mut nonce = [0u8; 12];
-    nonce[3..11].copy_from_slice(&index.to_be_bytes());
-    nonce[11] = last as u8;
-    nonce
+    // Three zero bytes, the index as 8 big-endian bytes, then the last-chunk
+    // flag: the low 12 bytes of the two packed into one number.
+    let packed = (u128::from(index) << 8 | u128::from(last)).to_be_bytes();
+    packed[4..].try_into().expect("12 of 16 bytes")
 }
 
 /// Encrypt one batch of plaintext into `sealed`. Returns the next chunk index.
@@ -278,6 +278,23 @@ impl<R: Read> Read for Holdback<'_, R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The nonce's layout, byte by byte, against one written out by hand.
+    #[test]
+    fn chunk_nonce_layout() {
+        assert_eq!(chunk_nonce(0, false), [0; 12]);
+        assert_eq!(chunk_nonce(0, true), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+        assert_eq!(chunk_nonce(0x0102_0304_0506_0708, true), [0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 1]);
+        assert_eq!(chunk_nonce(u64::MAX, false), [0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 0]);
+        for index in [1, 255, 256, MAX_CHUNKS - 1, MAX_CHUNKS, u64::MAX - 1] {
+            for last in [false, true] {
+                let mut expected = [0u8; 12];
+                expected[3..11].copy_from_slice(&index.to_be_bytes());
+                expected[11] = last as u8;
+                assert_eq!(chunk_nonce(index, last), expected);
+            }
+        }
+    }
 
     /// Rule R-17: at most 2^32 chunks. A real file that large is 256 TiB, so the
     /// limit is tested at the batch level by starting just below it.
