@@ -29,7 +29,7 @@ changes.
 | How much the tests check | cargo-llvm-cov (coverage), cargo-mutants (mutation testing) | Yes |
 | Proofs | Kani (model checking of Rust), hax with F\* (as for libcrux), Tamarin and ProVerif (protocols), CryptoVerif and EasyCrypt (computational proofs) | No |
 | Known vulnerabilities in dependencies | cargo-audit, cargo-deny, osv-scanner, pip-audit, npm audit; cargo-vet for audited supply chains | All but cargo-vet, in CI |
-| Static analysis | Clippy with extra lints, semgrep, CodeQL, bandit and ruff (Python) | Clippy, semgrep, bandit and ruff. CodeQL runs on the repository through GitHub, but not yet on the Rust; its alerts are sorted in section 2.5 |
+| Static analysis | Clippy with extra lints, semgrep, CodeQL, bandit and ruff (Python) | Clippy, semgrep, bandit and ruff. CodeQL runs on the repository through GitHub, on the Rust too since 6 December; its alerts are sorted in section 2.5 |
 | CI and supply chain | zizmor, actionlint, OpenSSF Scorecard | zizmor and actionlint. Scorecard is for the owner to run (section 4) |
 | Secrets committed by mistake | gitleaks | Yes, over the whole history |
 | Shell scripts | ShellCheck | Yes |
@@ -150,7 +150,7 @@ that commit, catches it, as the final run confirms.
 | bandit | 1.9.4 | `reference/python`, `tests`, `challenge` | 162 findings, 161 low and 1 medium (below) |
 | ruff | 0.16.9 | the same | 242 findings with the security, bug and pylint rules (below) |
 | Clippy | 0.1.97 | the library and the tool, with nine extra lints | 165 warnings (below) |
-| CodeQL | GitHub's default setup, default queries | the workflows, the JavaScript, the Python and the C test shim, weekly and on every push to main; not the Rust | 4 alerts: 1 fixed, 3 test passwords (below) |
+| CodeQL | GitHub's default setup, default queries | the workflows, the JavaScript, the Python, the C test shim and the Rust, weekly and on every push to main | 22 alerts: 1 fixed, 21 to dismiss, none a fault (below) |
 | Dependabot alerts | GitHub | the dependencies GitHub's dependency graph finds in the repository | none, open or closed |
 
 **zizmor.** The first run, before commit `8ac3404`, reported 11 findings; 7 were fixed
@@ -228,11 +228,11 @@ or writing the wrong memory. They are the natural targets for Kani (section 4).
 **CodeQL and Dependabot** are GitHub's own scanners, set up on the repository rather
 than run by this review. GitHub's default CodeQL setup has been on since 4 December 2026 and
 runs the default queries weekly and on every push to main. It analyses the workflows,
-the JavaScript, the Python and, since 6 December, the C test shim, but not the Rust,
-which holds all of the cryptography, although CodeQL has supported Rust in default setup
-since October 2025 (section 4). This review's access to GitHub does not reach CodeQL's
-results, so the owner copied out the four alerts open on main on 7 December, all rated
-high and all in the Python:
+the JavaScript, the Python and, since 6 December, the C test shim and the Rust, which
+holds all of the cryptography. This review's access to GitHub does not reach CodeQL's
+results, so the owner copied out the alerts open on main on 7 December: each alert's
+rule, file and line, without its message, so what follows is read from the code at those
+lines. The first four, all rated high and all in the Python:
 
 - "Use of a broken or weak cryptographic algorithm", `verify_frodokem_kat.py` line 56:
   the ECB mode bandit also reported. Fixed (section 3).
@@ -241,6 +241,25 @@ high and all in the Python:
   its own source, to a file in a temporary folder only its user can open, to test
   `--password-file`. That is what the tests are for; these alerts are to be dismissed as
   used in tests.
+
+Analysing the Rust then raised 18 more (alerts 6 to 23), all "Hard-coded cryptographic
+value" and all rated critical. The rule reports a constant that reaches a key, nonce,
+salt or password. None of the 18 is a secret or a fault, and no code changed for them:
+
+| Alerts | Where (line on main at `00b4d30`) | What the constant is | To dismiss as |
+|---|---|---|---|
+| 19 | `rust/src/lib.rs` 375 | The salt's buffer, zero only until the next line fills it from the system's random generator; if that fails, encryption stops with the error | False positive |
+| 18 | `rust/src/payload.rs` 96 | The buffer `chunk_nonce` builds a chunk's nonce in: the chunk's index and a last-chunk flag over zeros. The nonce is a counter by design (SPEC.md); it never repeats under one key because every file has a fresh random file key and a reader and a writer both stop at 2^32 chunks | False positive |
+| 6, 7 | `rust/src/payload.rs` 296, 297 | The same function, called by the unit test of the 2^32 limit | Used in tests |
+| 8 to 11, 21 to 23 | `rust/src/policy.rs` 134 to 149 | The weak and strong example passwords the password-strength test runs through `weakness` | Used in tests |
+| 12 to 14 | `rust/src/main.rs` 1368 to 1371 | Example passwords in the `new_password_floor` test | Used in tests |
+| 15 to 17 | `rust/ct/src/main.rs` 252, 254, 263 | The fixed AES key, nonce and HMAC key of the constant-time checks, a separate program run under Valgrind that protects no data (`rust/ct/README.md`) | Used in tests |
+| 20 | `rust/tests/frodokem_kat.rs` 24 | The all-zero starting key of NIST's CTR_DRBG, which `rng.c` fixes, in the known-answer test | Used in tests |
+
+Thirteen of the 18 are inside `#[cfg(test)]` modules or a test file and are not compiled
+into `qle` at all. Alerts 18 and 19 are the two in code that ships. Rewriting either to
+get past the rule (building the nonce without a zeroed array, say) would change audited
+code for no gain in safety, so they are left as they are and recorded here.
 
 Dependabot, which matches the dependency graph against GitHub's advisory database, has
 raised no alert, open or closed: the same answer as the scanners above.
@@ -335,9 +354,9 @@ In rough order of value:
 9. **cargo-vet**, to record who has audited each pinned crate.
 10. **Mutation testing of the rest of the library**: `lib.rs` outside `decrypt_streaming`,
     `keys.rs`, `payload.rs` and `util.rs` (about 390 mutants), and the tool (about 530).
-11. **CodeQL on the Rust.** GitHub's default setup already analyses the workflows, the
-    JavaScript, the Python and the C (section 2.5). Add Rust to its languages in the
-    repository's code security settings, then go through its Rust alerts.
+11. **Dismiss CodeQL's 21 open alerts** in GitHub with the reasons in section 2.5: it
+    analyses the Rust now, and none of its alerts is a fault. Dismissed alerts stay
+    dismissed while the code at them is unchanged, so a new alert will stand out.
 12. **Miri on more tests**, in a scheduled job: it is too slow for every push.
 
 ## 5. Repeating the runs
