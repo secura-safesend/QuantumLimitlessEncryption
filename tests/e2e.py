@@ -28,7 +28,8 @@ HEADER, STANZA, MAC, TAG, SIGNATURE_BLOCK = 8, 23409, 48, 16, 7428
 STANZA_V1, SIGNATURE_BLOCK_V1 = 1713, 7235
 # The cheapest password stretching the format allows, to keep the tests quick.
 CHEAP = ("--memory", 256, "--passes", 1)
-STRONG_PASSWORD = "plinth-oyster-gravel-sonnet-mosaic"
+# A password strong enough for the floor on new passwords.
+STRONG = "plinth-oyster-gravel-sonnet-mosaic"
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 # The passphrase word list. Some words contain a dash (t-shirt), so a phrase is
 # checked against the list rather than split on dashes.
@@ -274,7 +275,7 @@ def wrong_credentials(d):
     """Wrong credentials: wrong key, wrong mode and a corrupt key file all give the same plain error"""
     key, pub = keypair(d, "me")
     other, _ = keypair(d, "other")
-    (d / "pw").write_text(STRONG_PASSWORD + "\n")
+    (d / "pw").write_text(STRONG + "\n")
     (d / "in").write_bytes(b"data")
     qle("encrypt", "-r", pub, d / "in", d / "k.qle")
     qle("encrypt", "--password-file", d / "pw", *CHEAP, d / "in", d / "p.qle")
@@ -344,7 +345,7 @@ def version_1_migration(d):
     qle("decrypt", "-k", key, "--from", d / "me2.sig", d / "new.qle", d / "out3")
     assert (d / "out3").read_bytes() == (d / "in").read_bytes()
     # Password files of version 1 use PBKDF2; version 2 refuses PBKDF2 settings.
-    (d / "pw").write_text(STRONG_PASSWORD + "\n")
+    (d / "pw").write_text(STRONG + "\n")
     qle("encrypt", "--format", 1, "--password-file", d / "pw", "--iterations", 600000, d / "in", d / "p1.qle")
     qle("encrypt", "--password-file", d / "pw", "--iterations", 600000, d / "in", d / "p2.qle", ok=False)
     qle("reencrypt", "--password-file", d / "pw", "--new-password-file", d / "pw", *CHEAP, d / "p1.qle", d / "p2.qle")
@@ -443,18 +444,18 @@ def typed_passwords(d):
     """Typed passwords: never shown, asked twice when new, and a mistyped or weak one refused"""
     (d / "in").write_bytes(b"typed")
     encrypt = ["encrypt", "--password", *CHEAP, d / "in"]
-    code, shown, _ = on_terminal([*encrypt, d / "mistyped.qle"], [STRONG_PASSWORD, STRONG_PASSWORD + "x"])
+    code, shown, _ = on_terminal([*encrypt, d / "mistyped.qle"], [STRONG, STRONG + "x"])
     assert code != 0 and "passwords do not match" in shown, shown
     code, shown, _ = on_terminal([*encrypt, d / "weak.qle"], ["password1234", "password1234"])
     assert code != 0 and "qle passphrase" in shown, shown
     assert not (d / "mistyped.qle").exists() and not (d / "weak.qle").exists()
-    code, shown, _ = on_terminal([*encrypt, d / "f.qle"], [STRONG_PASSWORD, STRONG_PASSWORD])
+    code, shown, _ = on_terminal([*encrypt, d / "f.qle"], [STRONG, STRONG])
     assert code == 0 and "Password: " in shown and "Repeat password: " in shown, shown
-    assert STRONG_PASSWORD not in shown, "the password was shown on the terminal"
-    code, shown, _ = on_terminal(["decrypt", "--password", d / "f.qle", d / "out"], [STRONG_PASSWORD])
-    assert code == 0 and "Repeat" not in shown and STRONG_PASSWORD not in shown, shown
+    assert STRONG not in shown, "the password was shown on the terminal"
+    code, shown, _ = on_terminal(["decrypt", "--password", d / "f.qle", d / "out"], [STRONG])
+    assert code == 0 and "Repeat" not in shown and STRONG not in shown, shown
     assert (d / "out").read_bytes() == b"typed"
-    code, shown, _ = on_terminal(["decrypt", "--password", d / "f.qle", d / "out2"], [STRONG_PASSWORD + "x"])
+    code, shown, _ = on_terminal(["decrypt", "--password", d / "f.qle", d / "out2"], [STRONG + "x"])
     assert code != 0 and "decryption failed" in shown and not (d / "out2").exists(), shown
     # Ctrl-C at the prompt stops the run like any interrupt, and the terminal
     # echoes again afterwards.

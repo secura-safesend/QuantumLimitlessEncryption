@@ -372,8 +372,7 @@ fn encrypt_inner(input: &mut impl Read, output: &mut impl Write, lock: &Lock, ps
             }
         }
         Lock::Password { password, kdf } => {
-            let mut salt = [0u8; SALT_LEN];
-            random(&mut salt)?;
+            let salt: [u8; SALT_LEN] = util::random_array()?;
             body.extend_from_slice(&[MODE_PASSWORD, flags]);
             body.extend_from_slice(&salt);
             let wrap_key = match *kdf {

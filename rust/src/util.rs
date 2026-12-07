@@ -25,6 +25,13 @@ pub(crate) fn random(buf: &mut [u8]) -> Result<(), Error> {
     getrandom::fill(buf).map_err(|_| Error::Random)
 }
 
+/// `N` random bytes, for a value that must never be seen before it is filled.
+pub(crate) fn random_array<const N: usize>() -> Result<[u8; N], Error> {
+    let mut bytes = [0u8; N];
+    getrandom::fill(&mut bytes).map_err(|_| Error::Random)?;
+    Ok(bytes)
+}
+
 /// Section 3: only space, tab, line feed and carriage return may surround a
 /// key's text form.
 pub(crate) fn trim_key_text(text: &str) -> &str {
